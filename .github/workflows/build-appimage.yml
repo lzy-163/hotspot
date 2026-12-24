@@ -16,6 +16,10 @@ jobs:
         do_not_skip: '["workflow_dispatch", "schedule"]'
 
   appimage:
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /github/workspace
     needs: pre_job
     if: ${{ needs.pre_job.outputs.should_skip != 'true' }}
 
@@ -30,6 +34,13 @@ jobs:
         fetch-depth: 0
         submodules: recursive
 
+    - name: Recover historical upstream version metadata
+      shell: bash
+      run: |
+        set -eu
+        git merge-base --is-ancestor b27c34bc569119590c77d1d087f6d6335ff6249d HEAD
+        git -c user.name=Replay -c user.email=replay@localhost tag -f -a v1.5.0 b27c34bc569119590c77d1d087f6d6335ff6249d -m "Local build metadata" --no-sign
+        git describe --tags --always
     - name: Build
       run: scripts/appimage/build_appimage.sh "$PWD" "$PWD/build"
 
