@@ -8,7 +8,6 @@
 
 #include "resultsutil.h"
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QHeaderView>
@@ -34,9 +33,8 @@ void setupHeaderView(QTreeView* view, CostContextMenu* contextMenu)
     view->setHeader(new CostHeaderView(contextMenu, view));
 }
 
-void connectFilter(QLineEdit* filter, QSortFilterProxyModel* proxy, QCheckBox* regexCheckBox)
+void connectFilter(QLineEdit* filter, QSortFilterProxyModel* proxy)
 {
-    Q_ASSERT(regexCheckBox);
     auto* timer = new QTimer(filter);
     timer->setSingleShot(true);
 
@@ -46,28 +44,17 @@ void connectFilter(QLineEdit* filter, QSortFilterProxyModel* proxy, QCheckBox* r
     proxy->setFilterKeyColumn(-1);
     proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
 
-    auto setFilterNeedle = [filter, proxy, regexCheckBox]() {
-        auto useRegex = regexCheckBox->isChecked();
-        const auto needle = filter->text();
-        proxy->setFilterRegularExpression(useRegex ? needle : QRegularExpression::escape(needle));
-    };
-
-    QObject::connect(timer, &QTimer::timeout, proxy, setFilterNeedle);
-    if (regexCheckBox) {
-#if QT_VERSION < QT_VERSION_CHECK(6, 7, 0)
-        QObject::connect(regexCheckBox, &QCheckBox::stateChanged, proxy, setFilterNeedle);
-#else
-        QObject::connect(regexCheckBox, &QCheckBox::checkStateChanged, proxy, setFilterNeedle);
-#endif
-    }
+    QObject::connect(timer, &QTimer::timeout, proxy, [filter, proxy]() {
+        proxy->setFilterRegularExpression(QRegularExpression::escape(filter->text()));
+    });
     QObject::connect(filter, &QLineEdit::textChanged, timer, [timer]() { timer->start(300); });
 }
 
-void setupTreeView(QTreeView* view, CostContextMenu* contextMenu, QLineEdit* filter, QCheckBox* regexSearchCheckbox,
-                   QSortFilterProxyModel* model, int initialSortColumn, int sortRole)
+void setupTreeView(QTreeView* view, CostContextMenu* contextMenu, QLineEdit* filter, QSortFilterProxyModel* model,
+                   int initialSortColumn, int sortRole)
 {
     model->setSortRole(sortRole);
-    connectFilter(filter, model, regexSearchCheckbox);
+    connectFilter(filter, model);
 
     view->setModel(model);
     setupHeaderView(view, contextMenu);

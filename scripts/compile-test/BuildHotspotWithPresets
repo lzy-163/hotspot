@@ -1,15 +1,10 @@
-ARG BASEIMAGE="you-must-set-a-BASEIMAGE"
+ARG BASEIMAGE
 FROM $BASEIMAGE
-
-LABEL org.opencontainers.image.source=https://github.com/kdab/hotspot
-LABEL org.opencontainers.image.licenses=MIT
-
-ARG PRESET
 
 WORKDIR /opt
 
 ADD . /opt/hotspot/
 
 RUN cd hotspot && \
-    cmake --preset $PRESET && \
-    cmake --build --preset $PRESET
+    cmake --preset dev-asan && \
+    cmake --build --preset dev-asan

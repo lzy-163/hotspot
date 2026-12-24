@@ -39,7 +39,6 @@ set(HOTSPOT_SRCS
     resultsbottomuppage.cpp
     resultsflamegraphpage.cpp
     resultscallercalleepage.cpp
-    resultsbyfilepage.cpp
     resultsdisassemblypage.cpp
     resultsutil.cpp
     costheaderview.cpp
@@ -67,7 +66,6 @@ set(HOTSPOT_SRCS
     resultsbottomuppage.ui
     resultsflamegraphpage.ui
     resultscallercalleepage.ui
-    resultsbyfilepage.ui
     resultsdisassemblypage.ui
     timelinewidget.ui
     unwindsettingspage.ui
@@ -86,7 +84,10 @@ if(KGraphViewerPart_FOUND)
     set(HOTSPOT_SRCS ${HOTSPOT_SRCS} callgraphwidget.cpp callgraphgenerator.cpp)
 endif()
 
-ecm_add_app_icon(HOTSPOT_SRCS ICONS ${CMAKE_CURRENT_SOURCE_DIR}/images/icons/128-apps-hotspot.png)
+ecm_add_app_icon(
+    HOTSPOT_SRCS ICONS ${CMAKE_CURRENT_SOURCE_DIR}/images/icons/128-hotspot_app_icon.png
+    ${CMAKE_CURRENT_SOURCE_DIR}/images/icons/512-hotspot_app_icon.png
+)
 
 if(QCustomPlot_FOUND)
     set(HOTSPOT_SRCS ${HOTSPOT_SRCS} frequencypage.cpp)
@@ -126,10 +127,6 @@ endif()
 
 if(QCustomPlot_FOUND)
     target_link_libraries(hotspot QCustomPlot::QCustomPlot)
-endif()
-
-if(KGraphViewerPart_FOUND)
-    target_link_libraries(hotspot KGraphViewerPart)
 endif()
 
 set_target_properties(hotspot PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${KDE_INSTALL_BINDIR}")

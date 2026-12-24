@@ -24,7 +24,7 @@
 #include "ui_callgraphwidget.h"
 #include "util.h"
 
-#include <kgraphviewer_interface.h>
+#include <kgraphviewer/kgraphviewer_interface.h>
 
 CallgraphWidget::CallgraphWidget(Data::CallerCalleeResults results, KParts::ReadOnlyPart* view,
                                  KGraphViewer::KGraphViewerInterface* interface, QWidget* parent)
@@ -42,8 +42,7 @@ CallgraphWidget::CallgraphWidget(Data::CallerCalleeResults results, KParts::Read
         generateCallgraph(m_currentSymbol);
     });
 
-    auto oldWidget = layout()->replaceWidget(ui->graphPlaceholder, view->widget());
-    delete oldWidget;
+    layout()->replaceWidget(ui->graphPlaceholder, view->widget());
 
     updateColors();
     m_interface->setLayoutMethod(KGraphViewer::KGraphViewerInterface::LayoutMethod::InternalLibrary);
@@ -56,9 +55,7 @@ CallgraphWidget::CallgraphWidget(Data::CallerCalleeResults results, KParts::Read
     // used to find mouseclicks in the kgraphviewer part
     qApp->installEventFilter(this);
 
-    if (!m_graphFile->open()) {
-        qWarning() << "failed to open temporary file:" << m_graphFile->fileName() << m_graphFile->errorString();
-    }
+    m_graphFile->open();
 
     connect(Settings::instance(), &Settings::callgraphChanged, this, [this] { generateCallgraph(m_currentSymbol); });
 }

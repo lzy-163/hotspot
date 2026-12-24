@@ -22,7 +22,7 @@ class PerfParser : public QObject
     Q_OBJECT
 public:
     explicit PerfParser(QObject* parent = nullptr);
-    ~PerfParser() override;
+    ~PerfParser();
 
     void startParseFile(const QString& path);
 
@@ -43,10 +43,6 @@ public:
     {
         return m_callerCalleeResults;
     }
-    Data::ByFileResults byFileResults() const
-    {
-        return m_byFileResults;
-    }
     Data::EventResults eventResults() const
     {
         return m_events;
@@ -59,7 +55,6 @@ signals:
     void topDownDataAvailable(const Data::TopDownResults& data);
     void perLibraryDataAvailable(const Data::PerLibraryResults& data);
     void callerCalleeDataAvailable(const Data::CallerCalleeResults& data);
-    void byFileDataAvailable(const Data::ByFileResults& data);
     void tracepointDataAvailable(const Data::TracepointResults& data);
     void frequencyDataAvailable(const Data::FrequencyResults& data);
     void eventsAvailable(const Data::EventResults& events);
@@ -86,7 +81,6 @@ private:
     QStringList m_parserArgs;
     Data::BottomUpResults m_bottomUpResults;
     Data::CallerCalleeResults m_callerCalleeResults;
-    Data::ByFileResults m_byFileResults;
     Data::TracepointResults m_tracepointResults;
     Data::EventResults m_events;
     Data::FrequencyResults m_frequencyResults;

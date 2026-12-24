@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(
     hotspot
-    VERSION 1.6.80
+    VERSION 1.5.80
     LANGUAGES CXX C
 )
 
@@ -27,6 +27,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(APPIMAGE_BUILD "configure build for bundling in an appimage" OFF)
+option(QT6_BUILD "configure build to use Qt6/KF6" OFF)
 
 # Enable the test harness
 enable_testing()
@@ -37,9 +38,15 @@ set(HOTSPOT_VERSION_STRING "${hotspot_VERSION}")
 include(HotspotMacrosInternal)
 include(FeatureSummary)
 
-set(QT_MAJOR_VERSION 6)
-set(QT_MIN_VERSION 6.4)
-set(KDDW_SUFFIX "-qt6")
+if(QT6_BUILD)
+    set(QT_MAJOR_VERSION 6)
+    set(QT_MIN_VERSION 6.4)
+    set(KDDW_SUFFIX "-qt6")
+else()
+    set(QT_MAJOR_VERSION 5)
+    set(QT_MIN_VERSION 5.15)
+    set(KDDW_SUFFIX "")
+endif()
 
 find_package(
     Qt${QT_MAJOR_VERSION} ${QT_MIN_VERSION}
@@ -56,16 +63,6 @@ find_package(ElfUtils REQUIRED)
 find_package(ECM 1.0.0 NO_MODULE REQUIRED)
 find_package(Threads REQUIRED)
 find_package(Zstd)
-
-find_package(perf)
-set_package_properties(
-    perf PROPERTIES
-    DESCRIPTION "Performance analysis tools for Linux"
-    PURPOSE "Underlying system tool to record performance data"
-    URL "https://perfwiki.github.io/main/"
-    TYPE RUNTIME
-)
-
 find_package(objdump)
 set_package_properties(
     objdump PROPERTIES
@@ -153,7 +150,7 @@ file(RELATIVE_PATH LIBEXEC_REL_PATH "${KDE_INSTALL_FULL_BINDIR}" "${KDE_INSTALL_
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/hotspot-config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/hotspot-config.h @ONLY)
 
-add_definitions(-DQT_NO_CAST_FROM_ASCII -DQT_NO_CAST_TO_ASCII -DQT_USE_QSTRINGBUILDER -DQT_NO_FOREACH)
+add_definitions(-DQT_NO_CAST_FROM_ASCII -DQT_NO_CAST_TO_ASCII -DQT_USE_QSTRINGBUILDER)
 add_compile_options(-Wall -pedantic -Wextra)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options(-Wno-gnu-zero-variadic-macro-arguments)
@@ -166,22 +163,6 @@ add_subdirectory(src)
 
 if(NOT APPIMAGE_BUILD)
     add_subdirectory(tests)
-endif()
-
-install(
-    FILES com.kdab.hotspot.xml
-    DESTINATION ${KDE_INSTALL_MIMEDIR}
-)
-
-find_package(SharedMimeInfo 1.8)
-set_package_properties(
-    SharedMimeInfo PROPERTIES
-    TYPE OPTIONAL
-    PURPOSE "Associate hotspot "
-)
-
-if(SharedMimeInfo_FOUND)
-    update_xdg_mimetypes(${KDE_INSTALL_MIMEDIR})
 endif()
 
 install(

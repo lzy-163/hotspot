@@ -19,13 +19,19 @@
 #include "eventmodel.h"
 #include "filterandzoomstack.h"
 
+#include <KColorScheme>
+
 #include <algorithm>
 #include <utility>
 
 namespace {
 QPoint globalPos(const QMouseEvent* event)
 {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    return event->globalPos();
+#else
     return event->globalPosition().toPoint();
+#endif
 }
 }
 
@@ -35,37 +41,37 @@ TimeLineData::TimeLineData(Data::Events events, quint64 maxCost, Data::TimeRange
     , maxCost(maxCost)
     , time(time)
     , threadTime(threadTime)
-    , h(rect.height() - (2 * padding))
-    , w(rect.width() - (2 * padding))
-    , xMultiplicator(static_cast<double>(w) / time.delta())
-    , yMultiplicator(static_cast<double>(h) / maxCost)
+    , h(rect.height() - 2 * padding)
+    , w(rect.width() - 2 * padding)
+    , xMultiplicator(double(w) / time.delta())
+    , yMultiplicator(double(h) / maxCost)
 {
 }
 
 int TimeLineData::mapTimeToX(quint64 t) const
 {
-    return time.start > t ? 0 : static_cast<int>(static_cast<double>(t - time.start) * xMultiplicator);
+    return time.start > t ? 0 : int(double(t - time.start) * xMultiplicator);
 }
 
 quint64 TimeLineData::mapXToTime(int x) const
 {
-    return static_cast<quint64>(static_cast<double>(x) / xMultiplicator) + time.start;
+    return quint64(double(x) / xMultiplicator) + time.start;
 }
 
 int TimeLineData::mapCostToY(quint64 cost) const
 {
-    return static_cast<double>(cost) * yMultiplicator;
+    return double(cost) * yMultiplicator;
 }
 
 void TimeLineData::zoom(Data::TimeRange t)
 {
     time = t;
-    xMultiplicator = static_cast<double>(w) / time.delta();
+    xMultiplicator = double(w) / time.delta();
 }
 
 template<typename Callback>
 void TimeLineData::findSamples(int mappedX, int costType, int lostEventCostId, bool contains,
-                               Data::Events::const_iterator start, const Callback& callback) const
+                               const Data::Events::const_iterator& start, const Callback& callback) const
 {
     if (events.isEmpty()) {
         return;
@@ -122,8 +128,8 @@ TimeLineData dataFromIndex(const QModelIndex& index, QRect rect, Data::ZoomActio
     return data;
 }
 
-Data::Events::const_iterator findEvent(Data::Events::const_iterator begin, Data::Events::const_iterator end,
-                                       quint64 time)
+Data::Events::const_iterator findEvent(const Data::Events::const_iterator& begin,
+                                       const Data::Events::const_iterator& end, quint64 time)
 {
     auto byTime = [](const Data::Event& event, quint64 time) { return event.time < time; };
     auto it = std::lower_bound(begin, end, time, byTime);
@@ -144,7 +150,6 @@ TimeLineDelegate::TimeLineDelegate(FilterAndZoomStack* filterAndZoomStack, QAbst
 
     connect(filterAndZoomStack, &FilterAndZoomStack::filterChanged, this, &TimeLineDelegate::updateView);
     connect(filterAndZoomStack, &FilterAndZoomStack::zoomChanged, this, &TimeLineDelegate::updateZoomState);
-    updateColorScheme();
 }
 
 TimeLineDelegate::~TimeLineDelegate() = default;
@@ -158,19 +163,15 @@ void TimeLineDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
     const bool is_alternate = option.features & QStyleOptionViewItem::Alternate;
     const auto& palette = option.palette;
 
-    painter->save();
-    // disable antialiasing, we are only drawing straight boxes and lines
-    painter->setRenderHint(QPainter::Antialiasing, false);
-
-    // background
     painter->fillRect(option.rect, is_alternate ? palette.base() : palette.alternateBase());
+
+    // skip threads that are outside the visible (zoomed) region
+    painter->save();
 
     // transform into target coordinate system
     painter->translate(option.rect.topLeft());
     // account for padding
     painter->translate(TimeLineData::padding, TimeLineData::padding);
-
-    // skip threads that are outside the visible (zoomed) region
 
     // visualize the time where the thread was active
     // i.e. paint events for threads that have any in the selected time range
@@ -182,20 +183,22 @@ void TimeLineDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
         if (threadTimeRect.right() > option.rect.width())
             threadTimeRect.setRight(option.rect.width());
 
-        auto runningColor = m_colorScheme.background(KColorScheme::PositiveBackground).color();
+        const auto scheme = KColorScheme(palette.currentColorGroup());
+
+        auto runningColor = scheme.background(KColorScheme::PositiveBackground).color();
         runningColor.setAlpha(128);
-        auto runningOutlineColor = m_colorScheme.foreground(KColorScheme::PositiveText).color();
+        auto runningOutlineColor = scheme.foreground(KColorScheme::PositiveText).color();
         runningOutlineColor.setAlpha(128);
         painter->setBrush(QBrush(runningColor));
         painter->setPen(QPen(runningOutlineColor, 1));
         painter->drawRect(threadTimeRect.adjusted(-1, -1, 0, 0));
 
         // visualize all events
-        painter->setBrush(QBrush());
+        painter->setBrush({});
 
         if (offCpuCostId != -1) {
-            const auto offCpuColor = m_colorScheme.background(KColorScheme::NegativeBackground).color();
-            const auto offCpuColorSelected = m_colorScheme.foreground(KColorScheme::NegativeText).color();
+            const auto offCpuColor = scheme.background(KColorScheme::NegativeBackground).color();
+            const auto offCpuColorSelected = scheme.foreground(KColorScheme::NegativeText).color();
             const auto offCpuColorHovered = toHoverColor(offCpuColorSelected);
             for (const auto& event : data.events) {
                 if (event.type != offCpuCostId) {
@@ -211,10 +214,10 @@ void TimeLineDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
             }
         }
 
-        const auto selectedPen = QPen(m_colorScheme.foreground(KColorScheme::ActiveText), 1);
+        const auto selectedPen = QPen(scheme.foreground(KColorScheme::ActiveText), 1);
         const auto hoveredPen = QPen(toHoverColor(selectedPen.color()), 1);
-        const auto eventPen = QPen(m_colorScheme.foreground(KColorScheme::NeutralText), 1);
-        const auto lostEventPen = QPen(m_colorScheme.foreground(KColorScheme::NegativeText), 1);
+        const auto eventPen = QPen(scheme.foreground(KColorScheme::NeutralText), 1);
+        const auto lostEventPen = QPen(scheme.foreground(KColorScheme::NegativeText), 1);
 
         int last_x = -1;
         // TODO: accumulate cost for events that fall to the same pixel somehow
@@ -314,32 +317,28 @@ bool TimeLineDelegate::helpEvent(QHelpEvent* event, QAbstractItemView* view, con
             found = findSamples(results.offCpuTimeCostId, true);
         }
 
-        const auto appStartTime = index.data(EventModel::ApplicationStartTimeRole).value<quint64>();
-        const auto formattedTime = Util::formatTimeString(time - appStartTime);
+        const auto formattedTime = Util::formatTimeString(time - data.time.start);
         const auto totalCosts = index.data(EventModel::TotalCostsRole).value<QVector<Data::CostSummary>>();
         if (found.numLost > 0) {
             QToolTip::showText(
                 event->globalPos(),
                 tr("time: %1\nlost chunks: %2\nlost events: %3")
-                    .arg(formattedTime, QString::number(found.numLost), QString::number(found.totalLost)),
-                view);
+                    .arg(formattedTime, QString::number(found.numLost), QString::number(found.totalLost)));
         } else if (found.numSamples > 0 && found.type == results.offCpuTimeCostId) {
             QToolTip::showText(event->globalPos(),
                                tr("time: %1\nsched switches: %2\ntotal off-CPU time: %3\nlongest sched switch: %4")
                                    .arg(formattedTime, QString::number(found.numSamples),
-                                        Util::formatTimeString(found.totalCost), Util::formatTimeString(found.maxCost)),
-                               view);
+                                        Util::formatTimeString(found.totalCost),
+                                        Util::formatTimeString(found.maxCost)));
         } else if (found.numSamples > 0) {
             QToolTip::showText(event->globalPos(),
                                tr("time: %1\n%5 samples: %2\ntotal sample cost: %3\nmax sample cost: %4")
                                    .arg(formattedTime, QString::number(found.numSamples),
                                         Util::formatCost(found.totalCost), Util::formatCost(found.maxCost),
-                                        totalCosts.value(found.type).label),
-                               view);
+                                        totalCosts.value(found.type).label));
         } else {
             QToolTip::showText(event->globalPos(),
-                               tr("time: %1 (no %2 samples)").arg(formattedTime, totalCosts.value(m_eventType).label),
-                               view);
+                               tr("time: %1 (no %2 samples)").arg(formattedTime, totalCosts.value(m_eventType).label));
         }
         return true;
     }
@@ -353,11 +352,6 @@ bool TimeLineDelegate::eventFilter(QObject* watched, QEvent* event)
     const bool isMove = event->type() == QEvent::MouseMove;
     const bool isHover = event->type() == QEvent::HoverEnter || event->type() == QEvent::HoverMove
         || event->type() == QEvent::HoverLeave;
-
-    if (event->type() == QEvent::PaletteChange) {
-        updateColorScheme();
-    }
-
     if (!isButtonRelease && !isButtonPress && !isMove && !isHover) {
         return QStyledItemDelegate::eventFilter(watched, event);
     }
@@ -366,8 +360,12 @@ bool TimeLineDelegate::eventFilter(QObject* watched, QEvent* event)
         return QStyledItemDelegate::eventFilter(watched, event);
     }
 
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    const auto pos = isHover ? static_cast<QHoverEvent*>(event)->pos() : static_cast<QMouseEvent*>(event)->localPos();
+#else
     const auto pos =
         isHover ? static_cast<QHoverEvent*>(event)->position() : static_cast<QMouseEvent*>(event)->position();
+#endif
 
     // the pos may lay outside any valid index, but for the code below we need
     // to query for some values that require any valid index. use the first rows index
@@ -491,13 +489,11 @@ bool TimeLineDelegate::eventFilter(QObject* watched, QEvent* event)
         if (isRightButtonEvent && index.isValid() && numThreads > 1 && threadId != Data::INVALID_TID) {
             if ((!isFiltered && !isMainThread)
                 || (isFiltered && filter.time.end != threadStartTime && filter.time.end != threadEndTime)) {
-                auto action = contextMenu->addAction(
-                    QIcon::fromTheme(QStringLiteral("kt-add-filters")),
-                    tr("Filter By Time Of Thread #%1").arg(threadId), this, [this, threadStartTime, threadEndTime]() {
-                        m_filterAndZoomStack->filterInByTime({threadStartTime, threadEndTime});
-                    });
-                action->setToolTip(tr("Filter by time, from the start to the end of this thread. All other threads "
-                                      "will still be visible."));
+                contextMenu->addAction(QIcon::fromTheme(QStringLiteral("kt-add-filters")),
+                                       tr("Filter In On Thread #%1 By Time").arg(threadId), this,
+                                       [this, threadStartTime, threadEndTime]() {
+                                           m_filterAndZoomStack->filterInByTime({threadStartTime, threadEndTime});
+                                       });
             }
             if ((!isFiltered || filter.threadId == Data::INVALID_TID)) {
                 contextMenu->addAction(QIcon::fromTheme(QStringLiteral("kt-add-filters")),
@@ -596,9 +592,4 @@ void TimeLineDelegate::updateZoomState()
 {
     m_timeSlice = {};
     updateView();
-}
-
-void TimeLineDelegate::updateColorScheme()
-{
-    m_colorScheme = KColorScheme(QPalette::ColorGroup::Inactive);
 }

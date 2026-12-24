@@ -18,7 +18,6 @@ struct FileLine;
 namespace CallerCalleeProxyDetail {
 bool match(const QSortFilterProxyModel* proxy, const Data::Symbol& symbol);
 bool match(const QSortFilterProxyModel* proxy, const Data::FileLine& fileLine);
-bool match(const QSortFilterProxyModel* proxy, const QString& file);
 }
 
 class SourceMapModel;
@@ -53,7 +52,7 @@ class SourceMapProxy : public CallerCalleeProxy<SourceMapModel>
     Q_OBJECT
 public:
     SourceMapProxy(QObject* parent = nullptr);
-    ~SourceMapProxy() override;
+    ~SourceMapProxy();
 
 protected:
     bool lessThan(const QModelIndex& source_left, const QModelIndex& source_right) const override;

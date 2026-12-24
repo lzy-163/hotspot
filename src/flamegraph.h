@@ -28,7 +28,7 @@ class FlameGraph : public QWidget
     Q_OBJECT
 public:
     explicit FlameGraph(QWidget* parent = nullptr, Qt::WindowFlags flags = {});
-    ~FlameGraph() override;
+    ~FlameGraph();
 
     void setHoveredStacks(const QVector<QVector<Data::Symbol>>& stacks);
     void setFilterStack(FilterAndZoomStack* filterStack);
@@ -40,11 +40,12 @@ public:
     void saveSvg(const QString& fileName) const;
     bool canConvertToImage() const;
 
+protected:
     bool eventFilter(QObject* object, QEvent* event) override;
 
 private slots:
     void setData(FrameGraphicsItem* rootItem);
-    void setSearchValue(const QString& value, bool useRegex);
+    void setSearchValue(const QString& value);
     void navigateBack();
     void navigateForward();
 
@@ -87,7 +88,6 @@ private:
     bool m_collapseRecursion = false;
     bool m_buildingScene = false;
     QString m_search;
-    bool m_useRegex = false;
     // cost threshold in percent, items below that value will not be shown
     static const constexpr double DEFAULT_COST_THRESHOLD = 0.1;
     double m_costThreshold = DEFAULT_COST_THRESHOLD;

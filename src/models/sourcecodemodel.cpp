@@ -21,9 +21,7 @@
 #include "search.h"
 #include <climits>
 
-namespace {
 Q_LOGGING_CATEGORY(sourcecodemodel, "hotspot.sourcecodemodel", QtWarningMsg)
-}
 
 SourceCodeModel::SourceCodeModel(KSyntaxHighlighting::Repository* repository, QObject* parent)
     : QAbstractTableModel(parent)
@@ -37,16 +35,7 @@ SourceCodeModel::~SourceCodeModel() = default;
 void SourceCodeModel::clear()
 {
     beginResetModel();
-    m_validLineNumbers.clear();
     m_highlightedText.setText({});
-    m_selfCosts = {};
-    m_inclusiveCosts = {};
-    m_mainSourceFileName.clear();
-    m_prettySymbol.clear();
-    m_startLine = 0;
-    m_numLines = 0;
-    m_lines.clear();
-    m_highlightLine = 0;
     endResetModel();
 }
 
@@ -81,8 +70,12 @@ void SourceCodeModel::setDisassembly(const DisassemblyOutput& disassemblyOutput,
             continue;
         }
 
-        maxLineNumber = std::max(line.fileLine.line, maxLineNumber);
-        minLineNumber = std::min(line.fileLine.line, minLineNumber);
+        if (line.fileLine.line > maxLineNumber) {
+            maxLineNumber = line.fileLine.line;
+        }
+        if (line.fileLine.line < minLineNumber) {
+            minLineNumber = line.fileLine.line;
+        }
 
         if (m_validLineNumbers.contains(line.fileLine.line))
             continue;
@@ -111,6 +104,8 @@ void SourceCodeModel::setDisassembly(const DisassemblyOutput& disassemblyOutput,
     Q_ASSERT(minLineNumber < maxLineNumber);
 
     m_prettySymbol = disassemblyOutput.symbol.prettySymbol;
+    m_startLine = minLineNumber - 1; // convert to index
+    m_numLines = maxLineNumber - minLineNumber + 1; // include minLineNumber
 
     QFile file(disassemblyOutput.realSourceFileName);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -122,10 +117,6 @@ void SourceCodeModel::setDisassembly(const DisassemblyOutput& disassemblyOutput,
     m_lines = sourceCode.split(QLatin1Char('\n'));
 
     m_highlightedText.setText(m_lines);
-
-    m_startLine = std::min<int>(m_lines.size(), minLineNumber - 1); // convert to index
-    m_numLines =
-        std::min<int>(m_lines.size() - m_startLine, maxLineNumber - minLineNumber + 1); // include minLineNumber
 }
 
 QVariant SourceCodeModel::headerData(int section, Qt::Orientation orientation, int role) const

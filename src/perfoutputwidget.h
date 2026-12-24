@@ -15,7 +15,7 @@ class PerfOutputWidget : public QWidget
     Q_OBJECT
 public:
     PerfOutputWidget(QWidget* parent = nullptr);
-    ~PerfOutputWidget() override;
+    virtual ~PerfOutputWidget();
 
     virtual void addOutput(const QString&) = 0;
     virtual void clear() = 0;

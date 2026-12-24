@@ -23,7 +23,6 @@ void DisassemblyModel::clear()
 {
     beginResetModel();
     m_data = {};
-    m_offsetMap = {};
     endResetModel();
 }
 
@@ -48,7 +47,6 @@ void DisassemblyModel::setDisassembly(const DisassemblyOutput& disassemblyOutput
 
     m_data = disassemblyOutput;
     m_results = results;
-    m_offsetMap = m_results.binaryOffsetMap[m_data.symbol.binary];
     m_numTypes = results.selfCosts.numTypes();
 
     QStringList assemblyLines;
@@ -130,21 +128,12 @@ QVariant DisassemblyModel::data(const QModelIndex& index, int role) const
             return {};
         }
 
-        const auto tooltip = tr("addr: <tt>%1</tt><br/>assembly: <tt>%2</tt><br/>hexdump: <tt>%3</tt>")
-                                 .arg(QString::number(data.addr, 16), line.toHtmlEscaped(), data.hexdump);
-
-        auto it = m_offsetMap.find(data.addr);
-        if (it != m_offsetMap.end()) {
+        const auto entry = m_results.entries.value(m_data.symbol);
+        auto it = entry.offsetMap.find(data.addr);
+        if (it != entry.offsetMap.end()) {
             const auto event = index.column() - COLUMN_COUNT;
+
             const auto& locationCost = it.value();
-
-            if (role == Qt::ToolTipRole) {
-                return Util::formatTooltip(tooltip, locationCost, m_results.selfCosts);
-            }
-
-            if (event < 0)
-                return {};
-
             const auto& costLine = locationCost.selfCost[event];
             const auto totalCost = m_results.selfCosts.totalCost(event);
 
@@ -152,16 +141,20 @@ QVariant DisassemblyModel::data(const QModelIndex& index, int role) const
                 return costLine;
             } else if (role == TotalCostRole) {
                 return totalCost;
-            } else if (!costLine) {
-                return {};
+            } else if (role == Qt::ToolTipRole) {
+                auto tooltip = tr("addr: <tt>%1</tt><br/>assembly: <tt>%2</tt><br/>disassembly: <tt>%3</tt>")
+                                   .arg(QString::number(data.addr, 16), line);
+                return Util::formatTooltip(tooltip, locationCost, m_results.selfCosts);
             }
+
+            if (!costLine)
+                return {};
             return Util::formatCostRelative(costLine, totalCost, true);
         } else {
-            if (role == Qt::ToolTipRole) {
-                return tr("<qt>%1<hr/>No samples at this location.</qt>").arg(tooltip);
-            } else {
+            if (role == Qt::ToolTipRole)
+                return tr("<qt><tt>%1</tt><hr/>No samples at this location.</qt>").arg(line.toHtmlEscaped());
+            else
                 return QString();
-            }
         }
     } else if (role == DisassemblyModel::HighlightRole) {
         return data.fileLine.line == m_highlightLine;
@@ -227,8 +220,8 @@ QModelIndex DisassemblyModel::indexForFileLine(const Data::FileLine& fileLine) c
             bestMatch = i;
         }
 
-        auto it = m_offsetMap.find(line.addr);
-        if (it != m_offsetMap.end()) {
+        auto it = entry.offsetMap.find(line.addr);
+        if (it != entry.offsetMap.end()) {
             const auto& locationCost = it.value();
 
             if (!bestCost || bestCost < locationCost.selfCost[0]) {

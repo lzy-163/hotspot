@@ -14,7 +14,6 @@ rm -Rf scripts/fixits
 mkdir -p scripts/fixits
 
 run-clang-tidy -quiet -extra-arg="-Wno-gnu-zero-variadic-macro-arguments" \
-    -exclude-header-filter "autogen.+(\.moc$|ui_.+\.h$)" \
     -j $(nproc) -config-file .clang-tidy -export-fixes scripts/fixits/fixits.yaml \
     -use-color -p "$build_dir" "$PWD/src"
 
@@ -25,5 +24,5 @@ if [ -s "scripts/fixits/fixits.yaml" ]; then
 
     echo "fixits with auto replacements:"
 
-    grep -l Replacements:$ scripts/fixits/*/fixits.yaml | xargs dirname 2> /dev/null
+    grep -l Replacements:$ scripts/fixits/*/fixits.yaml | xargs dirname
 fi

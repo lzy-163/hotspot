@@ -29,13 +29,13 @@ class ResultsPage;
 class RecordPage;
 class SettingsDialog;
 
-class MainWindow : public KParts::MainWindow // NOLINT(misc-multiple-inheritance)
+class MainWindow : public KParts::MainWindow
 {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
-    ~MainWindow() override;
+    ~MainWindow();
 
 public slots:
     void clear();
@@ -64,12 +64,10 @@ signals:
     void exportFinished(const QUrl& url);
     void exportFailed(const QString& errorMessage);
 
-protected:
-    void closeEvent(QCloseEvent* event) override;
-
 private:
     void clear(bool isReload);
     void openFile(const QString& path, bool isReload);
+    void closeEvent(QCloseEvent* event) override;
     void setupCodeNavigationMenu();
     QString queryOpenDataFile();
 

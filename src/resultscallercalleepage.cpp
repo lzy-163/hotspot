@@ -84,7 +84,7 @@ ResultsCallerCalleePage::ResultsCallerCalleePage(FilterAndZoomStack* filterStack
     m_callerCalleeProxy = new CallerCalleeProxy<CallerCalleeModel>(this);
     m_callerCalleeProxy->setSourceModel(m_callerCalleeCostModel);
     m_callerCalleeProxy->setSortRole(CallerCalleeModel::SortRole);
-    ResultsUtil::connectFilter(ui->callerCalleeFilter, m_callerCalleeProxy, ui->regexCheckBox);
+    ResultsUtil::connectFilter(ui->callerCalleeFilter, m_callerCalleeProxy);
     ui->callerCalleeTableView->setSortingEnabled(true);
     ui->callerCalleeTableView->setModel(m_callerCalleeProxy);
     ResultsUtil::setupContextMenu(ui->callerCalleeTableView, contextMenu, m_callerCalleeCostModel, filterStack, this,
@@ -100,8 +100,7 @@ ResultsCallerCalleePage::ResultsCallerCalleePage(FilterAndZoomStack* filterStack
 
         ResultsUtil::hideEmptyColumns(data.selfCosts, ui->callerCalleeTableView,
                                       CallerCalleeModel::NUM_BASE_COLUMNS + data.inclusiveCosts.numTypes());
-        ResultsUtil::hideTracepointColumns(data.selfCosts, ui->callerCalleeTableView,
-                                           CallerCalleeModel::NUM_BASE_COLUMNS);
+        ResultsUtil::hideTracepointColumns(data.selfCosts, ui->callerCalleeTableView, BottomUpModel::NUM_BASE_COLUMNS);
         auto view = ui->callerCalleeTableView;
         view->setCurrentIndex(view->model()->index(0, 0, {}));
         ResultsUtil::hideEmptyColumns(data.inclusiveCosts, ui->callersView, CallerModel::NUM_BASE_COLUMNS);
@@ -127,7 +126,7 @@ ResultsCallerCalleePage::ResultsCallerCalleePage(FilterAndZoomStack* filterStack
     auto callersModel = setupModelAndProxyForView<CallerModel>(ui->callersView, contextMenu);
     auto sourceMapModel = setupModelAndProxyForView<SourceMapModel>(ui->sourceMapView, contextMenu);
 
-    auto selectCallerCalleeIndex = [calleesModel, callersModel, sourceMapModel, this](const QModelIndex& index) {
+    auto selectCallerCaleeeIndex = [calleesModel, callersModel, sourceMapModel, this](const QModelIndex& index) {
         const auto costs = index.data(CallerCalleeModel::SelfCostsRole).value<Data::Costs>();
         const auto callees = index.data(CallerCalleeModel::CalleesRole).value<Data::CalleeMap>();
         calleesModel->setResults(callees, costs);
@@ -144,8 +143,8 @@ ResultsCallerCalleePage::ResultsCallerCalleePage(FilterAndZoomStack* filterStack
         }
 #endif
     };
-    connectCallerOrCalleeModel<CalleeModel>(ui->calleesView, m_callerCalleeCostModel, selectCallerCalleeIndex);
-    connectCallerOrCalleeModel<CallerModel>(ui->callersView, m_callerCalleeCostModel, selectCallerCalleeIndex);
+    connectCallerOrCalleeModel<CalleeModel>(ui->calleesView, m_callerCalleeCostModel, selectCallerCaleeeIndex);
+    connectCallerOrCalleeModel<CallerModel>(ui->callersView, m_callerCalleeCostModel, selectCallerCaleeeIndex);
     ResultsUtil::setupContextMenu(ui->calleesView, contextMenu, calleesModel, filterStack, this,
                                   {ResultsUtil::CallbackAction::OpenEditor, ResultsUtil::CallbackAction::SelectSymbol,
                                    ResultsUtil::CallbackAction::ViewDisassembly});
@@ -156,9 +155,9 @@ ResultsCallerCalleePage::ResultsCallerCalleePage(FilterAndZoomStack* filterStack
 #if KGraphViewerPart_FOUND
     if (m_callgraph) {
         connect(m_callgraph, &CallgraphWidget::clickedOn, this,
-                [this, selectCallerCalleeIndex](const Data::Symbol& symbol) {
+                [this, selectCallerCaleeeIndex](const Data::Symbol& symbol) {
                     const auto index = m_callerCalleeCostModel->indexForKey(symbol);
-                    selectCallerCalleeIndex(index);
+                    selectCallerCaleeeIndex(index);
                 });
     }
 #endif
@@ -168,9 +167,9 @@ ResultsCallerCalleePage::ResultsCallerCalleePage(FilterAndZoomStack* filterStack
             &ResultsCallerCalleePage::onSourceMapContextMenu);
 
     connect(ui->callerCalleeTableView->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
-            [selectCallerCalleeIndex](const QModelIndex& current, const QModelIndex&) {
+            [selectCallerCaleeeIndex](const QModelIndex& current, const QModelIndex&) {
                 if (current.isValid()) {
-                    selectCallerCalleeIndex(current);
+                    selectCallerCaleeeIndex(current);
                 }
             });
 
@@ -179,16 +178,14 @@ ResultsCallerCalleePage::ResultsCallerCalleePage(FilterAndZoomStack* filterStack
 
 ResultsCallerCalleePage::~ResultsCallerCalleePage() = default;
 
-ResultsCallerCalleePage::SourceMapLocation ResultsCallerCalleePage::toSourceMapLocation(const Data::FileLine& fileLine,
-                                                                                        const QString& binaryPath) const
+ResultsCallerCalleePage::SourceMapLocation
+ResultsCallerCalleePage::toSourceMapLocation(const Data::FileLine& fileLine, const Data::Symbol& symbol) const
 {
     if (!fileLine.isValid()) {
         return {};
     }
 
     SourceMapLocation ret;
-    ret.binaryPath = binaryPath;
-
     auto resolvePath = [&ret, &fileLine](const QString& pathName) -> bool {
         const QString path = pathName + fileLine.file;
         if (QFileInfo::exists(path)) {
@@ -201,7 +198,7 @@ ResultsCallerCalleePage::SourceMapLocation ResultsCallerCalleePage::toSourceMapL
 
     // also try to resolve paths relative to the module output folder
     // fixes a common issue with qmake builds that use relative paths
-    const QString modulePath = QFileInfo(binaryPath).path() + QLatin1Char('/');
+    const QString modulePath = QFileInfo(symbol.path).path() + QLatin1Char('/');
 
     resolvePath(m_sysroot) || resolvePath(m_sysroot + modulePath) || resolvePath(m_appPath)
         || resolvePath(m_appPath + modulePath);
@@ -214,13 +211,7 @@ ResultsCallerCalleePage::SourceMapLocation ResultsCallerCalleePage::toSourceMapL
     const auto fileLine = index.data(SourceMapModel::FileLineRole).value<Data::FileLine>();
     const auto symbol =
         ui->callerCalleeTableView->currentIndex().data(CallerCalleeModel::SymbolRole).value<Data::Symbol>();
-    return toSourceMapLocation(fileLine, symbol.path);
-}
-
-void ResultsCallerCalleePage::openFileLineRequested(const Data::FileLine& fileLine)
-{
-    // TODO: how should we try to find a symbol here to resolve relative paths?
-    showSourceMapContextMenu(toSourceMapLocation(fileLine, {}), {});
+    return toSourceMapLocation(fileLine, symbol);
 }
 
 void ResultsCallerCalleePage::onSourceMapContextMenu(QPoint point)
@@ -230,26 +221,31 @@ void ResultsCallerCalleePage::onSourceMapContextMenu(QPoint point)
         return;
     }
 
-    // fetch current symbol from callerCalleeView to check if we can disassemble it
-    const auto symbol =
-        ui->callerCalleeTableView->currentIndex().data(CallerCalleeModel::SymbolRole).value<Data::Symbol>();
-    showSourceMapContextMenu(toSourceMapLocation(sourceMapIndex), symbol);
-}
-
-void ResultsCallerCalleePage::showSourceMapContextMenu(const SourceMapLocation& location, const Data::Symbol& symbol)
-{
-    if (!location)
+    const auto location = toSourceMapLocation(sourceMapIndex);
+    if (!location) {
         return;
+    }
 
     QMenu contextMenu;
     auto* viewCallerCallee = contextMenu.addAction(tr("Open in Editor"));
-    connect(viewCallerCallee, &QAction::triggered, this,
-            [this, location] { emit navigateToCode(location.path, location.lineNumber, 0); });
+    connect(viewCallerCallee, &QAction::triggered, this, [this, location, sourceMapIndex] {
+        if (location) {
+            emit navigateToCode(location.path, location.lineNumber, 0);
+        } else {
+            const auto fileLine = sourceMapIndex.data(SourceMapModel::FileLineRole).value<Data::FileLine>();
+            emit navigateToCodeFailed(tr("Failed to find file for location '%1'.").arg(fileLine.toString()));
+        }
+    });
 
+    auto line = sourceMapIndex.data(SourceMapModel::FileLineRole).value<Data::FileLine>();
     auto disassemblyAction = contextMenu.addAction(tr("Disassembly"));
+
+    // fetch current symbol from callerCalleeView to check if we can disassemble it
+    const auto symbol =
+        ui->callerCalleeTableView->currentIndex().data(CallerCalleeModel::SymbolRole).value<Data::Symbol>();
     disassemblyAction->setEnabled(symbol.canDisassemble());
     connect(disassemblyAction, &QAction::triggered, this,
-            [this, symbol, location] { emit jumpToSourceCode(symbol, {location.path, location.lineNumber}); });
+            [this, symbol, line] { emit jumpToSourceCode(symbol, line); });
 
     contextMenu.exec(QCursor::pos());
 }
@@ -281,7 +277,7 @@ void ResultsCallerCalleePage::openEditor(const Data::Symbol& symbol)
     const auto map = callerCalleeIndex.data(CallerCalleeModel::SourceMapRole).value<Data::SourceLocationCostMap>();
 
     auto it = std::find_if(map.keyBegin(), map.keyEnd(), [&symbol, this](const Data::FileLine& fileLine) {
-        const auto location = toSourceMapLocation(fileLine, symbol.path);
+        const auto location = toSourceMapLocation(fileLine, symbol);
         if (location) {
             auto settings = Settings::instance();
             const auto colon = QLatin1Char(':');

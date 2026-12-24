@@ -18,7 +18,6 @@
 
 #include <limits>
 #include <tuple>
-#include <utility>
 #include <valarray>
 
 namespace Data {
@@ -26,15 +25,15 @@ QString prettifySymbol(const QString& symbol);
 
 struct Symbol
 {
-    Symbol(const QString& symbol = {}, quint64 relAddr = 0, quint64 size = 0, QString binary = {}, QString path = {},
-           QString actualPath = {}, bool isKernel = false, bool isInline = false)
+    Symbol(const QString& symbol = {}, quint64 relAddr = 0, quint64 size = 0, const QString& binary = {},
+           const QString& path = {}, const QString& actualPath = {}, bool isKernel = false, bool isInline = false)
         : symbol(symbol)
         , prettySymbol(Data::prettifySymbol(symbol))
         , relAddr(relAddr)
         , size(size)
-        , binary(std::move(std::move(binary)))
-        , path(std::move(path))
-        , actualPath(std::move(actualPath))
+        , binary(binary)
+        , path(path)
+        , actualPath(actualPath)
         , isKernel(isKernel)
         , isInline(isInline)
     {
@@ -88,14 +87,19 @@ inline bool operator!=(const Symbol& lhs, const Symbol& rhs)
 
 inline uint qHash(const Symbol& symbol, uint seed = 0)
 {
-    return qHashMulti(seed, symbol.symbol, symbol.binary, symbol.path, symbol.relAddr);
+    Util::HashCombine hash;
+    seed = hash(seed, symbol.symbol);
+    seed = hash(seed, symbol.binary);
+    seed = hash(seed, symbol.path);
+    seed = hash(seed, symbol.relAddr);
+    return seed;
 }
 
 struct FileLine
 {
     FileLine() = default;
-    FileLine(QString file, int line)
-        : file(std::move(file))
+    FileLine(const QString& file, int line)
+        : file(file)
         , line(line)
     {
     }
@@ -139,7 +143,10 @@ inline bool operator!=(const FileLine& lhs, const FileLine& rhs)
 
 inline uint qHash(const FileLine& fileLine, uint seed = 0)
 {
-    return qHashMulti(seed, fileLine.file, fileLine.line);
+    Util::HashCombine hash;
+    seed = hash(seed, fileLine.file);
+    seed = hash(seed, fileLine.line);
+    return seed;
 }
 
 struct Location
@@ -177,14 +184,18 @@ inline bool operator!=(const Location& lhs, const Location& rhs)
 
 inline uint qHash(const Location& location, uint seed = 0)
 {
-    return qHashMulti(seed, location.address, location.relAddr, location.fileLine);
+    Util::HashCombine hash;
+    seed = hash(seed, location.address);
+    seed = hash(seed, location.relAddr);
+    seed = hash(seed, location.fileLine);
+    return seed;
 }
 
 struct FrameLocation
 {
-    FrameLocation(qint32 parentLocationId = -1, Data::Location location = {})
+    FrameLocation(qint32 parentLocationId = -1, const Data::Location& location = {})
         : parentLocationId(parentLocationId)
-        , location(std::move(location))
+        , location(location)
     {
     }
 
@@ -192,87 +203,7 @@ struct FrameLocation
     Data::Location location;
 };
 
-class ItemCost
-{
-public:
-    ItemCost(std::size_t size = 0)
-        : m_cost(size)
-    {
-    }
-
-    ItemCost(qint64 value, std::size_t count)
-        : m_cost(value, count)
-    {
-    }
-
-    ItemCost(std::valarray<qint64> cost)
-        : m_cost(std::move(cost))
-    {
-    }
-
-    void resize(std::size_t newSize, qint64 value = 0)
-    {
-        m_cost.resize(newSize, value);
-    }
-    std::size_t size() const
-    {
-        return m_cost.size();
-    }
-
-    ItemCost operator+(const ItemCost& rhs) const
-    {
-        return {m_cost + rhs.m_cost};
-    }
-
-    ItemCost operator-(const ItemCost& rhs) const
-    {
-        return {m_cost - rhs.m_cost};
-    }
-
-    ItemCost& operator+=(const ItemCost& rhs)
-    {
-        m_cost += rhs.m_cost;
-        return *this;
-    }
-
-    ItemCost& operator-=(const ItemCost& rhs)
-    {
-        m_cost -= rhs.m_cost;
-        return *this;
-    }
-
-    qint64& operator[](int index)
-    {
-        if (static_cast<std::size_t>(index) >= m_cost.size()) {
-            resize(index + 1);
-        }
-        return m_cost[index];
-    }
-    qint64 operator[](int index) const
-    {
-        if (static_cast<std::size_t>(index) < m_cost.size()) {
-            return m_cost[index];
-        }
-        return 0;
-    }
-
-    qint64 sum() const
-    {
-        return m_cost.sum();
-    }
-
-    auto begin() const
-    {
-        return std::begin(m_cost);
-    }
-    auto end() const
-    {
-        return std::end(m_cost);
-    }
-
-private:
-    std::valarray<qint64> m_cost;
-};
+using ItemCost = std::valarray<qint64>;
 
 QDebug operator<<(QDebug stream, const ItemCost& cost);
 
@@ -656,25 +587,32 @@ struct LocationCost
 using SourceLocationCostMap = QHash<FileLine, LocationCost>;
 using OffsetLocationCostMap = QHash<quint64, LocationCost>;
 
-inline LocationCost& source(SourceLocationCostMap& sourceMap, const FileLine& fileLine, int numTypes)
-{
-    auto it = sourceMap.find(fileLine);
-    if (it == sourceMap.end()) {
-        it = sourceMap.insert(fileLine, {numTypes});
-    } else if (it->inclusiveCost.size() < static_cast<size_t>(numTypes)) {
-        it->inclusiveCost.resize(numTypes);
-        it->selfCost.resize(numTypes);
-    }
-    return *it;
-}
-
 struct CallerCalleeEntry
 {
     quint32 id = 0;
 
     LocationCost& source(const FileLine& fileLine, int numTypes)
     {
-        return Data::source(sourceMap, fileLine, numTypes);
+        auto it = sourceMap.find(fileLine);
+        if (it == sourceMap.end()) {
+            it = sourceMap.insert(fileLine, {numTypes});
+        } else if (it->inclusiveCost.size() < static_cast<size_t>(numTypes)) {
+            it->inclusiveCost.resize(numTypes);
+            it->selfCost.resize(numTypes);
+        }
+        return *it;
+    }
+
+    LocationCost& offset(quint64 addr, int numTypes)
+    {
+        auto it = offsetMap.find(addr);
+        if (it == offsetMap.end()) {
+            it = offsetMap.insert(addr, {numTypes});
+        } else if (it->inclusiveCost.size() < static_cast<size_t>(numTypes)) {
+            it->inclusiveCost.resize(numTypes);
+            it->selfCost.resize(numTypes);
+        }
+        return *it;
     }
 
     ItemCost& callee(const Symbol& symbol, int numTypes)
@@ -701,14 +639,14 @@ struct CallerCalleeEntry
     CalleeMap callees;
     // source map for this symbol, i.e. locations mapped to associated costs
     SourceLocationCostMap sourceMap;
+    // per-IP map for this symbol for disassembly
+    OffsetLocationCostMap offsetMap;
 };
 
 using CallerCalleeEntryMap = QHash<Symbol, CallerCalleeEntry>;
 struct CallerCalleeResults
 {
     CallerCalleeEntryMap entries;
-    // per-binary map of per-IP (relAddr) map for disassembly
-    QHash<QString, OffsetLocationCostMap> binaryOffsetMap;
     Costs selfCosts;
     Costs inclusiveCosts;
 
@@ -721,56 +659,9 @@ struct CallerCalleeResults
         }
         return *it;
     }
-
-    LocationCost& binaryOffset(const QString& binary, quint64 addr, int numTypes)
-    {
-        auto binaryIt = binaryOffsetMap.find(binary);
-        if (binaryIt == binaryOffsetMap.end()) {
-            binaryIt = binaryOffsetMap.insert(binary, {});
-        }
-
-        auto it = binaryIt->find(addr);
-        if (it == binaryIt->end()) {
-            it = binaryIt->insert(addr, {numTypes});
-        } else if (it->inclusiveCost.size() < static_cast<size_t>(numTypes)) {
-            it->inclusiveCost.resize(numTypes);
-            it->selfCost.resize(numTypes);
-        }
-        return *it;
-    }
 };
 
 void callerCalleesFromBottomUpData(const BottomUpResults& data, CallerCalleeResults* results);
-
-struct ByFileEntry
-{
-    quint32 id = 0;
-
-    LocationCost& source(const FileLine& fileLine, int numTypes)
-    {
-        return Data::source(sourceMap, fileLine, numTypes);
-    }
-    // source map for this file, i.e. locations mapped to associated costs
-    SourceLocationCostMap sourceMap;
-};
-
-using ByFileEntryMap = QHash<QString, ByFileEntry>;
-struct ByFileResults
-{
-    ByFileEntryMap entries;
-    Costs selfCosts;
-    Costs inclusiveCosts;
-
-    ByFileEntry& entry(const QString& file)
-    {
-        auto fileIt = entries.find(file);
-        if (fileIt == entries.end()) {
-            fileIt = entries.insert(file, {});
-            fileIt->id = entries.size() - 1;
-        }
-        return *fileIt;
-    }
-};
 
 const constexpr auto INVALID_CPU_ID = std::numeric_limits<quint32>::max();
 const constexpr int INVALID_TID = -1;
@@ -885,8 +776,8 @@ struct CpuEvents
 struct CostSummary
 {
     CostSummary() = default;
-    CostSummary(QString label, quint64 sampleCount, quint64 totalPeriod, Costs::Unit unit)
-        : label(std::move(label))
+    CostSummary(const QString& label, quint64 sampleCount, quint64 totalPeriod, Costs::Unit unit)
+        : label(label)
         , sampleCount(sampleCount)
         , totalPeriod(totalPeriod)
         , unit(unit)
@@ -1032,9 +923,6 @@ Q_DECLARE_TYPEINFO(Data::TopDown, Q_MOVABLE_TYPE);
 Q_DECLARE_METATYPE(Data::CallerCalleeEntry)
 Q_DECLARE_TYPEINFO(Data::CallerCalleeEntry, Q_MOVABLE_TYPE);
 
-Q_DECLARE_METATYPE(Data::ByFileEntry)
-Q_DECLARE_TYPEINFO(Data::ByFileEntry, Q_MOVABLE_TYPE);
-
 Q_DECLARE_METATYPE(Data::BottomUpResults)
 Q_DECLARE_TYPEINFO(Data::BottomUpResults, Q_MOVABLE_TYPE);
 
@@ -1046,9 +934,6 @@ Q_DECLARE_TYPEINFO(Data::PerLibraryResults, Q_MOVABLE_TYPE);
 
 Q_DECLARE_METATYPE(Data::CallerCalleeResults)
 Q_DECLARE_TYPEINFO(Data::CallerCalleeResults, Q_MOVABLE_TYPE);
-
-Q_DECLARE_METATYPE(Data::ByFileResults)
-Q_DECLARE_TYPEINFO(Data::ByFileResults, Q_MOVABLE_TYPE);
 
 Q_DECLARE_METATYPE(Data::Event)
 Q_DECLARE_TYPEINFO(Data::Event, Q_MOVABLE_TYPE);

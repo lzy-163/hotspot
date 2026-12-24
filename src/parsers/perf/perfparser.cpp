@@ -29,19 +29,17 @@
 #include <hotspot-config.h>
 #include <util.h>
 
+#include <functional>
+
 #include "settings.h"
 
 #if KFArchive_FOUND
-#include <K7Zip>
 #include <KCompressionDevice>
-#include <KTar>
-#include <KZip>
-
-#include <QMimeDatabase>
 #endif
 
-namespace {
 Q_LOGGING_CATEGORY(LOG_PERFPARSER, "hotspot.perfparser", QtWarningMsg)
+
+namespace {
 
 struct Record
 {
@@ -296,8 +294,6 @@ struct Sample : Record
     QVector<qint32> frames;
     quint8 guessedFrames = 0;
     QVector<SampleCost> costs;
-    quint32 tracePointFormat = std::numeric_limits<quint32>::max();
-    quint32 tracePointData = std::numeric_limits<quint32>::max();
 };
 
 QDataStream& operator>>(QDataStream& stream, Sample& sample)
@@ -538,43 +534,6 @@ QDebug operator<<(QDebug stream, const Error& error)
     return stream;
 }
 
-struct TracePointFormat
-{
-    StringId systemId;
-    StringId nameId;
-    quint32 flags = 0;
-    StringId format;
-};
-
-QDataStream& operator>>(QDataStream& stream, TracePointFormat& format)
-{
-    stream >> format.systemId >> format.nameId >> format.flags >> format.format;
-    return stream;
-}
-
-QDebug operator<<(QDebug stream, TracePointFormat format)
-{
-    stream.noquote().nospace() << "TracePointFormat{"
-                               << "systemId=" << format.systemId << ", "
-                               << "nameId=" << format.nameId << ", "
-                               << "flags=" << format.flags << ", "
-                               << "format=" << format.format << "}";
-    return stream;
-}
-
-using TracePointData = QHash<qint32, QVariant>;
-
-QDebug operator<<(QDebug stream, const TracePointData& traceData)
-{
-    auto s = stream.noquote().nospace();
-    s << "TracePointData{";
-    for (auto it = traceData.cbegin(), end = traceData.cend(); it != end; it++) {
-        s << it.key() << "=" << it.value() << ", ";
-    }
-    s << "}";
-    return stream;
-}
-
 void addCallerCalleeEvent(const Data::Symbol& symbol, const Data::Location& location, int type, quint64 cost,
                           QSet<Data::Symbol>* recursionGuard, Data::CallerCalleeResults* callerCalleeResult,
                           int numCosts)
@@ -584,8 +543,7 @@ void addCallerCalleeEvent(const Data::Symbol& symbol, const Data::Location& loca
         auto& entry = callerCalleeResult->entry(symbol);
         auto& sourceCost = entry.source(location.fileLine, numCosts);
         // relAddr can be 0 for symbols in the main executable
-        auto& addrCost = callerCalleeResult->binaryOffset(
-            symbol.binary, location.relAddr ? location.relAddr : location.address, numCosts);
+        auto& addrCost = entry.offset(location.relAddr ? location.relAddr : location.address, numCosts);
 
         sourceCost.inclusiveCost[type] += cost;
         addrCost.inclusiveCost[type] += cost;
@@ -595,25 +553,6 @@ void addCallerCalleeEvent(const Data::Symbol& symbol, const Data::Location& loca
             addrCost.selfCost[type] += cost;
         }
         recursionGuard->insert(symbol);
-    }
-}
-void addByFileEvent(const Data::Symbol& symbol, const Data::Location& location, int type, quint64 cost,
-                    QSet<QString>* recursionGuard, Data::ByFileResults* byFileResult, int numCosts)
-{
-    const auto& key = location.fileLine.file.isEmpty() ? symbol.binary : location.fileLine.file;
-    auto recursionIt = recursionGuard->find(key);
-    if (recursionIt == recursionGuard->end()) {
-        auto& entry = byFileResult->entry(key);
-        auto& sourceCost = entry.source(location.fileLine, numCosts);
-
-        byFileResult->inclusiveCosts.add(type, entry.id, cost);
-        sourceCost.inclusiveCost[type] += cost;
-        if (recursionGuard->isEmpty()) {
-            // increment self cost for leaf
-            byFileResult->selfCosts.add(type, entry.id, cost);
-            sourceCost.selfCost[type] += cost;
-        }
-        recursionGuard->insert(key);
     }
 }
 
@@ -667,7 +606,6 @@ QProcessEnvironment perfparserEnvironment(const QStringList& debuginfodUrls)
 Q_DECLARE_TYPEINFO(AttributesDefinition, Q_MOVABLE_TYPE);
 Q_DECLARE_TYPEINFO(SampleCost, Q_MOVABLE_TYPE);
 
-namespace {
 class PerfParserPrivate : public QObject
 {
     Q_OBJECT
@@ -797,19 +735,11 @@ public:
                 }
             }
 
-            if (static_cast<EventType>(eventType) == EventType::TracePointSample) {
-                quint32 eventFormatId;
-                TracePointData traceData;
-                stream >> eventFormatId >> traceData;
-                tracepointData[eventFormatId].push_back(traceData);
-                qCDebug(LOG_PERFPARSER) << "parsed:" << traceData;
-                sample.tracePointFormat = eventFormatId;
-                sample.tracePointData = tracepointData.size() - 1;
-            }
-
             addRecord(sample);
             addSample(sample);
 
+            if (static_cast<EventType>(eventType) == EventType::TracePointSample)
+                return true; // TODO: read full data
             break;
         }
         case EventType::ThreadStart: {
@@ -921,14 +851,9 @@ public:
             emit debugInfoDownloadProgress(strings.value(module.id), strings.value(url.id), numerator, denominator);
             break;
         }
-        case EventType::TracePointFormat: {
-            qint32 id;
-            TracePointFormat format;
-            stream >> id >> format;
-            qCDebug(LOG_PERFPARSER) << "parsed:" << format;
-            tracepointFormat[id] = format;
-            break;
-        }
+        case EventType::TracePointFormat:
+            // TODO: implement me
+            return true;
         case EventType::InvalidType:
             break;
         }
@@ -949,9 +874,6 @@ public:
         summaryResult.applicationTime = applicationTime;
         summaryResult.threadCount = uniqueThreads.size();
         summaryResult.processCount = uniqueProcess.size();
-
-        byFileResult.inclusiveCosts.setTotalCosts(bottomUpResult.costs.totalCosts());
-        byFileResult.selfCosts.setTotalCosts(bottomUpResult.costs.totalCosts());
 
         buildTopDownResult();
         buildPerLibraryResult();
@@ -1012,8 +934,6 @@ public:
         summaryResult.costs.push_back({label, 0, 0, unit});
         Q_ASSERT(bottomUpResult.costs.numTypes() == costId);
         bottomUpResult.costs.addType(costId, label, unit);
-        byFileResult.inclusiveCosts.addType(costId, label, unit);
-        byFileResult.selfCosts.addType(costId, label, unit);
 
         return costId;
     }
@@ -1220,7 +1140,6 @@ public:
         }
 
         QSet<Data::Symbol> recursionGuard;
-        QSet<QString> fileRecursionGuard;
         const auto type = attributeIdsToCostIds.value(sampleCost.attributeId, -1);
 
         if (type < 0) {
@@ -1229,12 +1148,10 @@ public:
             return;
         }
 
-        auto frameCallback = [this, &recursionGuard, &fileRecursionGuard, &sampleCost,
-                              type](const Data::Symbol& symbol, const Data::Location& location) {
+        auto frameCallback = [this, &recursionGuard, &sampleCost, type](const Data::Symbol& symbol,
+                                                                        const Data::Location& location) {
             addCallerCalleeEvent(symbol, location, type, sampleCost.cost, &recursionGuard, &callerCalleeResult,
                                  bottomUpResult.costs.numTypes());
-            addByFileEvent(symbol, location, type, sampleCost.cost, &fileRecursionGuard, &byFileResult,
-                           bottomUpResult.costs.numTypes());
 
             if (perfScriptOutput) {
                 *perfScriptOutput << '\t' << Qt::hex << qSetFieldWidth(16) << location.address << qSetFieldWidth(0)
@@ -1328,13 +1245,10 @@ public:
             if (stackId != -1) {
                 const auto& frames = eventResult.stacks[stackId];
                 QSet<Data::Symbol> recursionGuard;
-                QSet<QString> fileRecursionGuard;
-                auto frameCallback = [this, &recursionGuard, &fileRecursionGuard,
-                                      switchTime](const Data::Symbol& symbol, const Data::Location& location) {
+                auto frameCallback = [this, &recursionGuard, switchTime](const Data::Symbol& symbol,
+                                                                         const Data::Location& location) {
                     addCallerCalleeEvent(symbol, location, eventResult.offCpuTimeCostId, switchTime, &recursionGuard,
                                          &callerCalleeResult, bottomUpResult.costs.numTypes());
-                    addByFileEvent(symbol, location, eventResult.offCpuTimeCostId, switchTime, &fileRecursionGuard,
-                                   &byFileResult, bottomUpResult.costs.numTypes());
                 };
                 addBottomUpResult(eventResult.offCpuTimeCostId, switchTime, contextSwitch.pid, contextSwitch.tid,
                                   contextSwitch.cpu, frames, frameCallback);
@@ -1468,7 +1382,6 @@ public:
     Data::TopDownResults topDownResult;
     Data::PerLibraryResults perLibraryResult;
     Data::CallerCalleeResults callerCalleeResult;
-    Data::ByFileResults byFileResult;
     Data::EventResults eventResult;
     Data::TracepointResults tracepointResult;
     Data::FrequencyResults frequencyResult;
@@ -1485,8 +1398,6 @@ public:
     QHash<quint32, quint64> m_lastSampleTimePerCore;
     Settings::CostAggregation costAggregation;
     bool perfMapFileExists = false;
-    QHash<quint32, TracePointFormat> tracepointFormat;
-    QHash<quint32, QVector<TracePointData>> tracepointData;
 
     // samples recorded without --call-graph have only one frame
     int m_numSamplesWithMoreThanOneFrame = 0;
@@ -1501,7 +1412,6 @@ signals:
     void progress(float percent);
     void debugInfoDownloadProgress(const QString& module, const QString& url, qint64 numerator, qint64 denominator);
 };
-}
 
 PerfParser::PerfParser(QObject* parent)
     : QObject(parent)
@@ -1516,7 +1426,6 @@ PerfParser::PerfParser(QObject* parent)
     qRegisterMetaType<Data::BottomUpResults>();
     qRegisterMetaType<Data::TopDownResults>();
     qRegisterMetaType<Data::CallerCalleeResults>();
-    qRegisterMetaType<Data::ByFileResults>();
     qRegisterMetaType<Data::EventResults>();
     qRegisterMetaType<Data::PerLibraryResults>();
     qRegisterMetaType<Data::TracepointResults>();
@@ -1532,11 +1441,6 @@ PerfParser::PerfParser(QObject* parent)
     connect(this, &PerfParser::callerCalleeDataAvailable, this, [this](const Data::CallerCalleeResults& data) {
         if (m_callerCalleeResults.entries.isEmpty()) {
             m_callerCalleeResults = data;
-        }
-    });
-    connect(this, &PerfParser::byFileDataAvailable, this, [this](const Data::ByFileResults& data) {
-        if (m_byFileResults.entries.isEmpty()) {
-            m_byFileResults = data;
         }
     });
     connect(this, &PerfParser::frequencyDataAvailable, this, [this](const Data::FrequencyResults& data) {
@@ -1563,7 +1467,7 @@ PerfParser::PerfParser(QObject* parent)
 
     auto parsingStopped = [this] {
         m_isParsing = false;
-        m_decompressed = {};
+        m_decompressed.reset();
     };
 
     connect(Settings::instance(), &Settings::costAggregationChanged, this, [this] { m_costAggregationChanged = true; });
@@ -1572,14 +1476,7 @@ PerfParser::PerfParser(QObject* parent)
     connect(this, &PerfParser::parsingFinished, this, parsingStopped);
 }
 
-PerfParser::~PerfParser()
-{
-    using namespace ThreadWeaver;
-    auto queue = Queue::instance();
-    if (!queue->isEmpty()) {
-        queue->shutDown();
-    }
-}
+PerfParser::~PerfParser() = default;
 
 bool PerfParser::initParserArgs(const QString& path)
 {
@@ -1601,10 +1498,7 @@ bool PerfParser::initParserArgs(const QString& path)
     // peek into file header
     const auto filename = decompressIfNeeded(path);
     QFile file(filename);
-    if (!file.open(QIODevice::ReadOnly)) {
-        emit parsingFailed(tr("FAiled to open file %1: %2").arg(filename, file.errorString()));
-        return false;
-    }
+    file.open(QIODevice::ReadOnly);
     if (file.peek(8) != "PERFILE2" && file.peek(11) != "QPERFSTREAM") {
         if (file.peek(8) == "PERFFILE") {
             emit parsingFailed(tr("Failed to parse file %1: %2").arg(path, tr("Unsupported V1 perf data")));
@@ -1674,7 +1568,6 @@ void PerfParser::startParseFile(const QString& path)
 
     m_bottomUpResults = {};
     m_callerCalleeResults = {};
-    m_byFileResults = {};
     m_tracepointResults = {};
     m_events = {};
     m_frequencyResults = {};
@@ -1684,8 +1577,8 @@ void PerfParser::startParseFile(const QString& path)
 
     emit parsingStarted();
     using namespace ThreadWeaver;
-    stream() << make_job([origPath = path, path = m_parserArgs[1], parserBinary = m_parserBinary,
-                          parserArgs = m_parserArgs, debuginfodUrls, costAggregation, this]() {
+    stream() << make_job([path, parserBinary = m_parserBinary, parserArgs = m_parserArgs, debuginfodUrls,
+                          costAggregation, this]() {
         PerfParserPrivate d(costAggregation);
         connect(&d, &PerfParserPrivate::progress, this, &PerfParser::progress);
         connect(&d, &PerfParserPrivate::debugInfoDownloadProgress, this, &PerfParser::debugInfoDownloadProgress);
@@ -1698,7 +1591,6 @@ void PerfParser::startParseFile(const QString& path)
             emit perLibraryDataAvailable(d.perLibraryResult);
             emit summaryDataAvailable(d.summaryResult);
             emit callerCalleeDataAvailable(d.callerCalleeResult);
-            emit byFileDataAvailable(d.byFileResult);
             emit tracepointDataAvailable(d.tracepointResult);
             emit eventsAvailable(d.eventResult);
             emit frequencyDataAvailable(d.frequencyResult);
@@ -1716,17 +1608,13 @@ void PerfParser::startParseFile(const QString& path)
         // note: file is always readable and in supported format here,
         //        already validated in initParserArgs()
         QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            emit parsingFailed(tr("FAiled to open file %1: %2").arg(path, file.errorString()));
-            return;
-        }
+        file.open(QIODevice::ReadOnly);
         if (file.peek(11) == "QPERFSTREAM") {
             d.setInput(&file);
             while (!file.atEnd() && !d.stopRequested) {
                 if (!d.tryParse()) {
                     // TODO: provide reason
-                    emit parsingFailed(
-                        tr("Failed to parse file %1: %2").arg(origPath, QStringLiteral("Unknown reason")));
+                    emit parsingFailed(tr("Failed to parse file %1: %2").arg(path, QStringLiteral("Unknown reason")));
                     return;
                 }
             }
@@ -1742,56 +1630,59 @@ void PerfParser::startParseFile(const QString& path)
 
         d.setInput(&process);
 
-        connect(
-            &process, &QProcess::finished, &process, [finalize, this](int exitCode, QProcess::ExitStatus exitStatus) {
-                if (m_stopRequested) {
-                    return;
-                }
-                qCDebug(LOG_PERFPARSER) << exitCode << exitStatus;
+        connect(&process, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), &process,
+                [finalize, this](int exitCode, QProcess::ExitStatus exitStatus) {
+                    if (m_stopRequested) {
+                        emit parsingFailed(tr("Parsing stopped."));
+                        return;
+                    }
+                    qCDebug(LOG_PERFPARSER) << exitCode << exitStatus;
 
-                enum ErrorCodes
-                {
-                    NoError,
-                    TcpSocketError,
-                    CannotOpen,
-                    BadMagic,
-                    HeaderError,
-                    DataError,
-                    MissingData,
-                    InvalidOption
-                };
-                switch (exitCode) {
-                case NoError:
-                    finalize();
-                    break;
-                case TcpSocketError:
-                    emit parsingFailed(
-                        tr("The hotspot-perfparser binary exited with code %1 (TCP socket error).").arg(exitCode));
-                    break;
-                case CannotOpen:
-                    emit parsingFailed(
-                        tr("The hotspot-perfparser binary exited with code %1 (file could not be opened).")
-                            .arg(exitCode));
-                    break;
-                case BadMagic:
-                case HeaderError:
-                case DataError:
-                case MissingData:
-                    emit parsingFailed(tr("The hotspot-perfparser binary exited with code %1 (invalid perf data file).")
-                                           .arg(exitCode));
-                    break;
-                case InvalidOption:
-                    emit parsingFailed(
-                        tr("The hotspot-perfparser binary exited with code %1 (invalid option).").arg(exitCode));
-                    break;
-                default:
-                    emit parsingFailed(tr("The hotspot-perfparser binary exited with code %1.").arg(exitCode));
-                    break;
-                }
-            });
+                    enum ErrorCodes
+                    {
+                        NoError,
+                        TcpSocketError,
+                        CannotOpen,
+                        BadMagic,
+                        HeaderError,
+                        DataError,
+                        MissingData,
+                        InvalidOption
+                    };
+                    switch (exitCode) {
+                    case NoError:
+                        finalize();
+                        break;
+                    case TcpSocketError:
+                        emit parsingFailed(
+                            tr("The hotspot-perfparser binary exited with code %1 (TCP socket error).").arg(exitCode));
+                        break;
+                    case CannotOpen:
+                        emit parsingFailed(
+                            tr("The hotspot-perfparser binary exited with code %1 (file could not be opened).")
+                                .arg(exitCode));
+                        break;
+                    case BadMagic:
+                    case HeaderError:
+                    case DataError:
+                    case MissingData:
+                        emit parsingFailed(
+                            tr("The hotspot-perfparser binary exited with code %1 (invalid perf data file).")
+                                .arg(exitCode));
+                        break;
+                    case InvalidOption:
+                        emit parsingFailed(
+                            tr("The hotspot-perfparser binary exited with code %1 (invalid option).").arg(exitCode));
+                        break;
+                    default:
+                        emit parsingFailed(tr("The hotspot-perfparser binary exited with code %1.").arg(exitCode));
+                        break;
+                    }
+                });
 
         connect(&process, &QProcess::errorOccurred, &process, [&process, this](QProcess::ProcessError error) {
             if (m_stopRequested) {
+                emit parsingFailed(tr("Parsing stopped."));
                 return;
             }
 
@@ -1807,7 +1698,8 @@ void PerfParser::startParseFile(const QString& path)
         }
 
         QEventLoop loop;
-        connect(&process, &QProcess::finished, &loop, &QEventLoop::quit);
+        connect(&process, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished), &loop,
+                &QEventLoop::quit);
         loop.exec();
     });
 }
@@ -1826,7 +1718,6 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
         Data::BottomUpResults bottomUp;
         Data::EventResults events = m_events;
         Data::CallerCalleeResults callerCallee;
-        Data::ByFileResults byFile;
         Data::TracepointResults tracepointResults = m_tracepointResults;
         auto frequencyResults = m_frequencyResults;
         const bool filterByTime = filter.time.isValid();
@@ -1841,11 +1732,7 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
         if (!filter.isValid() && !m_costAggregationChanged) {
             bottomUp = m_bottomUpResults;
             callerCallee = m_callerCalleeResults;
-            byFile = m_byFileResults;
         } else {
-            byFile.inclusiveCosts.initializeCostsFrom(m_bottomUpResults.costs);
-            byFile.selfCosts.initializeCostsFrom(m_bottomUpResults.costs);
-
             bottomUp.symbols = m_bottomUpResults.symbols;
             bottomUp.locations = m_bottomUpResults.locations;
             bottomUp.costs.initializeCostsFrom(m_bottomUpResults.costs);
@@ -1931,6 +1818,7 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
             // TODO: parallelize
             for (auto& thread : events.threads) {
                 if (m_stopRequested) {
+                    emit parsingFailed(tr("Parsing stopped."));
                     return;
                 }
 
@@ -1956,6 +1844,7 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
                 }
 
                 if (m_stopRequested) {
+                    emit parsingFailed(tr("Parsing stopped."));
                     return;
                 }
 
@@ -1971,13 +1860,10 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
                     }
 
                     QSet<Data::Symbol> recursionGuard;
-                    QSet<QString> fileRecursionGuard;
-                    auto frameCallback = [&callerCallee, &recursionGuard, &byFile, &fileRecursionGuard, &event,
+                    auto frameCallback = [&callerCallee, &recursionGuard, &event,
                                           numCosts](const Data::Symbol& symbol, const Data::Location& location) {
                         addCallerCalleeEvent(symbol, location, event.type, event.cost, &recursionGuard, &callerCallee,
                                              numCosts);
-                        addByFileEvent(symbol, location, event.type, event.cost, &fileRecursionGuard, &byFile,
-                                       numCosts);
                     };
 
                     if (event.stackId != -1) {
@@ -1995,6 +1881,7 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
             Data::BottomUp::initializeParents(&bottomUp.root);
 
             if (m_stopRequested) {
+                emit parsingFailed(tr("Parsing stopped."));
                 return;
             }
 
@@ -2003,6 +1890,7 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
         }
 
         if (m_stopRequested) {
+            emit parsingFailed(tr("Parsing stopped."));
             return;
         }
 
@@ -2011,6 +1899,7 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
         const auto perLibrary = Data::PerLibraryResults::fromTopDown(topDown);
 
         if (m_stopRequested) {
+            emit parsingFailed(tr("Parsing stopped."));
             return;
         }
 
@@ -2020,7 +1909,6 @@ void PerfParser::filterResults(const Data::FilterAction& filter)
         emit topDownDataAvailable(topDown);
         emit perLibraryDataAvailable(perLibrary);
         emit callerCalleeDataAvailable(callerCallee);
-        emit byFileDataAvailable(byFile);
         emit frequencyDataAvailable(frequencyResults);
         emit tracepointDataAvailable(tracepointResults);
         emit eventsAvailable(events);
@@ -2032,7 +1920,6 @@ void PerfParser::stop()
 {
     m_stopRequested = true;
     emit stopRequested();
-    emit parsingFailed(tr("Parsing stopped."));
 }
 
 void PerfParser::exportResults(const QString& path, const QUrl& url)
@@ -2099,118 +1986,19 @@ void PerfParser::exportResults(const QUrl& url)
     });
 }
 
-// helper for extracting files from archives
-namespace {
-#if KFArchive_FOUND
-// create archive reader from mimetype
-auto getArchiveFromMime = [](const QString& filename, const QMimeType& mimeType) -> std::unique_ptr<KArchive> {
-    if (mimeType.name() == QLatin1String("application/x-tar")) {
-        return std::make_unique<KTar>(filename);
-    } else if (mimeType.name() == QLatin1String("application/zip")) {
-        return std::make_unique<KZip>(filename);
-    } else if (mimeType.name() == QLatin1String("application/x-7z-compressed")) {
-        return std::make_unique<K7Zip>(filename);
-    }
-    return {};
-};
-
-auto extractFromArchive = [](const std::unique_ptr<KArchive>& archive) -> std::unique_ptr<QTemporaryFile> {
-    auto extractFile = [](const KArchiveDirectory* directory,
-                          const QString& filename) -> std::unique_ptr<QTemporaryFile> {
-        auto extracted = std::make_unique<QTemporaryFile>();
-        if (!extracted->open()) {
-            qWarning() << "failed to open temporary file" << extracted->fileName() << extracted->errorString();
-            return {};
-        }
-
-        auto fileToExtract = directory->file(filename);
-        if (!fileToExtract) {
-            return {};
-        }
-
-        auto fileToExtractHandle = std::unique_ptr<QIODevice>(fileToExtract->createDevice());
-
-        const int chunkSize = 1024 * 100;
-
-        QByteArray buffer;
-        buffer.resize(chunkSize);
-
-        while (!fileToExtractHandle->atEnd()) {
-            const auto size = fileToExtractHandle->read(buffer.data(), buffer.size());
-            extracted->write(buffer.data(), size);
-        }
-        extracted->flush();
-
-        return extracted;
-    };
-
-    if (!archive->open(QIODevice::ReadOnly)) {
-        qWarning() << "Failed to open archive:" << archive->errorString();
-        return {};
-    }
-
-    auto dir = archive->directory();
-    auto entries = dir->entries();
-
-    if (entries.size() == 1) {
-        return extractFile(dir, entries[0]);
-    }
-
-    for (const auto& file : {QStringLiteral("perf.data"), QStringLiteral("perf.data.perfparser")}) {
-        if (entries.contains(file)) {
-            return extractFile(dir, file);
-        }
-    }
-
-    return {};
-};
-#endif // KFArchive_FOUND
-}
-
 QString PerfParser::decompressIfNeeded(const QString& path)
 {
 #if KFArchive_FOUND
+    m_decompressed = std::make_unique<QTemporaryFile>(this);
+
     KCompressionDevice compressedFile(path);
 
-    QMimeDatabase mimedb;
-
-    // extract perf.data file form archive, on success set m_decompressed to that file
-    // otherwise return the archive path
-    auto extractArchive = [this, &mimedb](const QString& path) {
-        const auto mimetype = mimedb.mimeTypeForFile(path);
-        auto archive = getArchiveFromMime(path, mimetype);
-
-        if (!archive) {
-            // we don't have and archive -> return original file
-            return path;
-        }
-
-        auto extracted = extractFromArchive(archive);
-        if (extracted) {
-            m_decompressed = std::move(extracted);
-        }
-        return m_decompressed->fileName();
-    };
-
-    // uncompressed file -> check if it is an archive (tar for example)
-    // extractArchive returns the original path if it couldn't open the archive
     if (compressedFile.compressionType() == KCompressionDevice::None) {
-        return extractArchive(path);
-    }
-
-    if (!compressedFile.open(QIODevice::ReadOnly)) {
-        // we failed to open the compressed file
-        qWarning() << "Failed to open:" << path;
         return path;
     }
 
-    // we now have a compressed file that could be an archive -> decompress
-    {
-        auto decompressed = std::make_unique<QTemporaryFile>();
-        if (!decompressed->open()) {
-            qWarning() << "Failed to open temporary file:" << decompressed->fileName() << decompressed->errorString();
-            return path;
-        }
+    if (compressedFile.open(QIODevice::ReadOnly)) {
+        m_decompressed->open();
 
         const int chunkSize = 1024 * 100;
 
@@ -2219,16 +2007,13 @@ QString PerfParser::decompressIfNeeded(const QString& path)
 
         while (!compressedFile.atEnd()) {
             const auto size = compressedFile.read(buffer.data(), buffer.size());
-            decompressed->write(buffer.data(), size);
+            m_decompressed->write(buffer.data(), size);
         }
-        decompressed->flush();
+        m_decompressed->flush();
 
         compressedFile.close();
-        m_decompressed = std::move(decompressed);
+        return m_decompressed->fileName();
     }
-
-    // if m_decompressed is not an archive, this will return m_decompressed
-    return extractArchive(m_decompressed->fileName());
 #endif
     // fallback
     return path;

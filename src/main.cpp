@@ -57,19 +57,6 @@ void Q_DECL_UNUSED initRCCIconTheme()
 }
 #endif
 
-namespace {
-QStringList findPerfDataFiles(const QDir& directory = QDir::current())
-{
-    QStringList files;
-
-    for (const auto& filename : {QStringLiteral("perf.data"), QStringLiteral("perf.data.perfparser")}) {
-        if (directory.exists(filename)) {
-            files.push_back(directory.absoluteFilePath(filename));
-        }
-    }
-    return files;
-}
-
 std::unique_ptr<QCoreApplication> createApplication(int& argc, char* argv[])
 {
     const std::initializer_list<std::string_view> nonGUIOptions = {"--version", "-v", "--exportTo",
@@ -82,8 +69,11 @@ std::unique_ptr<QCoreApplication> createApplication(int& argc, char* argv[])
         }
     }
 
+    // otherwise create full gui app
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    QGuiApplication::setAttribute(Qt::AA_UseHighDpiPixmaps, true);
+#endif
     return std::make_unique<QApplication>(argc, argv);
-}
 }
 
 int main(int argc, char** argv)
@@ -166,16 +156,6 @@ int main(int argc, char** argv)
         QStringLiteral("path"));
     parser.addOption(exportTo);
 
-    const auto perfBinary =
-        QCommandLineOption(QStringLiteral("perf-binary"),
-                           QCoreApplication::translate("main", "Path to the perf binary."), QStringLiteral("path"));
-    parser.addOption(perfBinary);
-
-    const auto objdumpBinary =
-        QCommandLineOption(QStringLiteral("objdump-binary"),
-                           QCoreApplication::translate("main", "Path to the objdump binary."), QStringLiteral("path"));
-    parser.addOption(objdumpBinary);
-
     parser.addPositionalArgument(
         QStringLiteral("files"),
         QCoreApplication::translate("main", "Optional input files to open on startup, i.e. perf.data files."),
@@ -203,8 +183,6 @@ int main(int argc, char** argv)
         applyArg(appPath, &Settings::setAppPath);
         applyArg(arch, &Settings::setArch);
         applyArg(sourcePath, &Settings::setSourceCodePaths);
-        applyArg(perfBinary, &Settings::setPerfPath);
-        applyArg(objdumpBinary, &Settings::setObjdump);
     };
 
     auto* settings = Settings::instance();
@@ -212,10 +190,6 @@ int main(int argc, char** argv)
     applyCliArgs(settings);
 
     auto files = parser.positionalArguments();
-
-    // remove empty arguments that may be added by tools calling HotSpot
-    files.removeAll(QString());
-
     if (files.size() != 1 && parser.isSet(exportTo)) {
         QTextStream err(stderr);
         err << QCoreApplication::translate("main", "Error: expected a single input file to convert, instead of %1.",
@@ -229,7 +203,7 @@ int main(int argc, char** argv)
     auto* guiApp = qobject_cast<QApplication*>(app.get());
     MainWindow* window = nullptr;
     if (guiApp) {
-        QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/images/icons/128-apps-hotspot.png")));
+        QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/images/icons/512-hotspot_app_icon.png")));
         setupDockWidgets();
         window = new MainWindow();
     }
@@ -250,12 +224,7 @@ int main(int argc, char** argv)
     if (!files.isEmpty()) {
         auto file = files.constFirst();
         if (QFileInfo(file).isDir()) {
-            // search for common perf data files in dir and open the first one found
-            // if none is found, hotspot will complain, that `file` is not a file
-            const auto perfDataFiles = findPerfDataFiles(QDir(file));
-            if (!perfDataFiles.isEmpty()) {
-                file = perfDataFiles.first();
-            }
+            file.append(QLatin1String("/perf.data"));
         }
 
         if (parser.isSet(exportTo)) {
@@ -277,7 +246,7 @@ int main(int argc, char** argv)
             QObject::connect(&perfParser, &PerfParser::parsingFinished, app.get(),
                              [&perfParser, destination] { perfParser.exportResults(destination); });
             perfParser.startParseFile(file);
-            return QCoreApplication::exec();
+            return app->exec();
         }
 
         if (window) {
@@ -286,12 +255,9 @@ int main(int argc, char** argv)
     } else {
         // open perf.data in current CWD, if it exists
         // this brings hotspot closer to the behavior of "perf report"
-        const auto perfDataFiles = findPerfDataFiles();
-        for (const auto& perfDataFile : perfDataFiles) {
-            if (window) {
-                window->openFile(perfDataFile);
-                break;
-            }
+        const auto perfDataFile = QStringLiteral("perf.data");
+        if (QFile::exists(perfDataFile) && window) {
+            window->openFile(perfDataFile);
         }
     }
     if (window)

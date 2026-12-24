@@ -7,7 +7,6 @@
 
 #include "highlightedtext.h"
 
-#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QPalette>
 #include <QTextLayout>
@@ -15,8 +14,6 @@
 #include <memory>
 
 #include <KColorScheme>
-
-#include <hotspot-config.h>
 
 #if KFSyntaxHighlighting_FOUND
 #include <KSyntaxHighlighting/AbstractHighlighter>
@@ -89,6 +86,13 @@ public:
         return definition().name();
     }
 
+    virtual LineFormat formatLine(const QString& line)
+    {
+        m_lineFormat.clear();
+        m_state = highlightLine(line, m_state);
+        return m_lineFormat;
+    }
+
 protected:
     void applyFormat(int offset, int length, const KSyntaxHighlighting::Format& format) override
     {
@@ -99,13 +103,6 @@ protected:
     }
 
 private:
-    virtual LineFormat formatLine(const QString& line)
-    {
-        m_lineFormat.clear();
-        m_state = highlightLine(line, m_state);
-        return m_lineFormat;
-    }
-
     KSyntaxHighlighting::Repository* m_repository;
     KSyntaxHighlighting::State m_state;
     QStringList m_lines; // for reformatting if definition changes
@@ -146,7 +143,7 @@ private:
     // stub implementation necessary for testing
     virtual LineFormat formatLine(const QString& line)
     {
-        return {{QTextLayout::FormatRange {0, static_cast<int>(line.length()), {}}}};
+        return {{QTextLayout::FormatRange {0, line.length(), {}}}};
     }
 
     Q_DISABLE_COPY(HighlightingImplementation)
@@ -154,7 +151,6 @@ private:
 };
 #endif
 
-namespace {
 class AnsiHighlightingImplementation : public HighlightingImplementation
 {
 public:
@@ -227,7 +223,6 @@ private:
 
     KColorScheme m_colorScheme;
 };
-}
 
 // QTextLayout is slow, this class acts as a cache that only creates and fills the QTextLayout on demand
 class HighlightedLine
@@ -255,24 +250,13 @@ public:
         m_layout = nullptr;
     }
 
-    void setTabWidthInPixels(int tabWidthInPixels)
-    {
-        m_tabWidthInPixels = tabWidthInPixels;
-        m_layout = nullptr;
-    }
-
 private:
     std::unique_ptr<QTextLayout> buildLayout() const
     {
         Q_ASSERT(m_index != -1);
         auto layout = std::make_unique<QTextLayout>();
 
-        auto option = layout->textOption();
-        option.setTabStopDistance(m_tabWidthInPixels);
-        layout->setTextOption(option);
-
-        auto font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        layout->setFont(font);
+        layout->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         layout->setText(m_text);
         layout->setFormats(m_highlighter->format(m_index));
 
@@ -292,7 +276,6 @@ private:
     HighlightingImplementation* m_highlighter = nullptr;
     QString m_text;
     int m_index = -1;
-    int m_tabWidthInPixels = -1; // qts default value
     mutable std::unique_ptr<QTextLayout> m_layout;
 };
 static_assert(std::is_nothrow_move_constructible_v<HighlightedLine>);
@@ -302,6 +285,7 @@ HighlightedText::HighlightedText(KSyntaxHighlighting::Repository* repository, QO
     : QObject(parent)
     , m_repository(repository)
 {
+    Q_UNUSED(repository);
 }
 
 HighlightedText::~HighlightedText() = default;
@@ -329,11 +313,8 @@ void HighlightedText::setText(const QStringList& text)
         return HighlightedLine {m_highlighter.get(), text, index++};
     });
 
-    // this is free since we currently have no text rendered
-    updateTabWidth(m_tabWidth);
-
     m_cleanedLines = text;
-    std::transform(m_cleanedLines.begin(), m_cleanedLines.end(), m_cleanedLines.begin(), Util::removeAnsi);
+    std::for_each(m_cleanedLines.begin(), m_cleanedLines.end(), Util::removeAnsi);
 }
 
 void HighlightedText::setDefinition(const KSyntaxHighlighting::Definition& definition)
@@ -376,14 +357,4 @@ void HighlightedText::updateHighlighting()
         m_highlighter->themeChanged();
     std::for_each(m_highlightedLines.begin(), m_highlightedLines.end(),
                   [](HighlightedLine& line) { line.updateHighlighting(); });
-}
-
-void HighlightedText::updateTabWidth(int tabWidth)
-{
-    m_tabWidth = tabWidth;
-    auto font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    const auto tabWidthInPixels = tabWidth * QFontMetrics(font).horizontalAdvance(QLatin1Char(' '));
-
-    std::for_each(m_highlightedLines.begin(), m_highlightedLines.end(),
-                  [tabWidthInPixels](HighlightedLine& line) { line.setTabWidthInPixels(tabWidthInPixels); });
 }

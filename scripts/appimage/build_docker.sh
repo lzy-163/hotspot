@@ -8,5 +8,4 @@
 set -e
 
 cd $(dirname $0)
-docker build --ulimit nofile=1024:262144 --rm -t ghcr.io/kdab/kdesrc-build --target kdesrc-build .
-docker build --ulimit nofile=1024:262144 --rm -t ghcr.io/kdab/kdesrc-build-debuginfo --target debuginfo .
+docker build --ulimit nofile=1024:262144 --rm -t ghcr.io/kdab/kdesrc-build .

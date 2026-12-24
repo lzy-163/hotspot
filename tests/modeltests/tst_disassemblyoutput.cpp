@@ -114,10 +114,7 @@ private slots:
         }
 
         auto file = new QTemporaryFile(this);
-        if (!file->open()) {
-            qWarning() << "failed to open temporary file" << file->fileName() << file->errorString();
-            return {};
-        }
+        file->open();
 
         auto text = actualText;
 
@@ -178,7 +175,7 @@ private slots:
 
         auto createFile = [tempPath = tempDir.path()](const QString& path) {
             QFile file(tempPath + QDir::separator() + path);
-            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.open(QIODevice::WriteOnly);
             file.write("test");
             file.close();
         };
@@ -246,10 +243,9 @@ private slots:
         QVERIFY(result.errorMessage.isEmpty());
 
         auto isValidVisualisationCharacter = [](QChar character) {
-            const static auto validCharacters =
-                std::initializer_list<QChar> {QLatin1Char(' '),  QLatin1Char('\t'), QLatin1Char('|'), QLatin1Char('/'),
-                                              QLatin1Char('\\'), QLatin1Char('-'),  QLatin1Char('>'), QLatin1Char('+'),
-                                              QLatin1Char('X'),  QLatin1Char(','),  QLatin1Char('\'')};
+            const static auto validCharacters = std::initializer_list<QChar> {
+                QLatin1Char(' '), QLatin1Char('\t'), QLatin1Char('|'), QLatin1Char('/'), QLatin1Char('\\'),
+                QLatin1Char('-'), QLatin1Char('>'),  QLatin1Char('+'), QLatin1Char('X')};
 
             return std::any_of(validCharacters.begin(), validCharacters.end(),
                                [character](auto validCharacter) { return character == validCharacter; });
@@ -266,12 +262,11 @@ private slots:
         };
 
         for (const auto& line : result.disassemblyLines) {
-            // not every architecture emits branch visualisation for every line (e.g. ppc64el)
-            if (!line.branchVisualisation.isEmpty()) {
-                // check that we only capture valid visualisation characters
-                QVERIFY(std::all_of(line.branchVisualisation.cbegin(), line.branchVisualisation.cend(),
-                                    isValidVisualisationCharacter));
-            }
+            QVERIFY(!line.branchVisualisation.isEmpty());
+
+            // check that we only captures valid visualisation characters
+            QVERIFY(std::all_of(line.branchVisualisation.cbegin(), line.branchVisualisation.cend(),
+                                isValidVisualisationCharacter));
 
             QVERIFY(std::all_of(line.hexdump.cbegin(), line.hexdump.cend(), isValidHexdumpCharacter));
 
@@ -396,7 +391,8 @@ private:
     };
     static FunctionData findAddressAndSizeOfFunc(const QString& library, const QString& name)
     {
-        QRegularExpression regex(QStringLiteral("[ ]+[0-9]+: ([0-9a-f]+)[ ]+([0-9]+)[^\\n]+%1").arg(name));
+        QRegularExpression regex(QStringLiteral("[ ]+[0-9]+: ([0-9a-f]+)[ ]+([0-9]+)[0-9 a-zA-Z]+%1\\n").arg(name));
+
         const auto readelfBinary = QStandardPaths::findExecutable(QStringLiteral("readelf"));
         VERIFY_OR_THROW(!readelfBinary.isEmpty());
 

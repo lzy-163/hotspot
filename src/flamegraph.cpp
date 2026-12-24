@@ -35,12 +35,12 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 #include <QWheelEvent>
-#include <QtConcurrent/QtConcurrentRun>
 
 #include <KColorScheme>
 #include <KLocalizedString>
 #include <KSqueezedTextLabel>
 #include <KStandardAction>
+#include <ThreadWeaver/ThreadWeaver>
 
 #include "models/filterandzoomstack.h"
 #include "resultsutil.h"
@@ -66,7 +66,6 @@ public:
     {
     }
 
-protected:
     QWidget* createWidget(QWidget* parent) override
     {
         auto widget = new QWidget(parent);
@@ -111,7 +110,6 @@ private:
 };
 Q_DECLARE_METATYPE(FrameGraphicsItem*)
 
-namespace {
 class FrameGraphicsRootItem : public FrameGraphicsItem
 {
 public:
@@ -135,7 +133,6 @@ private:
     QString m_costName;
     Data::Costs::Unit m_unit;
 };
-}
 
 Q_DECLARE_METATYPE(FrameGraphicsRootItem*)
 
@@ -211,7 +208,7 @@ void FrameGraphicsItem::paint(QPainter* painter, const QStyleOptionGraphicsItem*
     }
 
     const int margin = 4;
-    const int width = rect().width() - (2 * margin);
+    const int width = rect().width() - 2 * margin;
     if (width < option->fontMetrics.averageCharWidth() * 6) {
         // text is too wide for the current LOD, don't paint it
         return;
@@ -430,7 +427,7 @@ QBrush costRatioBrush(quint32 cost, quint32 totalCost)
 {
     // interpolate between red and yellow
     // where yellow = 0% and red = 100%
-    const float ratio = (1 - (static_cast<float>(cost) / totalCost));
+    const float ratio = (1 - static_cast<float>(cost) / totalCost);
     const int hue = ratio * ratio * 60;
     return QColor::fromHsv(hue, 230, 200, 125);
 }
@@ -474,9 +471,9 @@ void layoutItems(FrameGraphicsItem* parent)
             < static_cast<const FrameGraphicsItem*>(rhs)->symbol();
     });
 
-    for (auto child : std::as_const(children)) {
+    foreach (auto child, children) {
         auto frameChild = static_cast<FrameGraphicsItem*>(child);
-        const qreal w = maxWidth * static_cast<double>(frameChild->cost()) / parent->cost();
+        const qreal w = maxWidth * double(frameChild->cost()) / parent->cost();
         frameChild->setVisible(w > 1);
         if (frameChild->isVisible()) {
             frameChild->setRect(QRectF(x, y, w, h));
@@ -488,7 +485,7 @@ void layoutItems(FrameGraphicsItem* parent)
 
 FrameGraphicsItem* findItemBySymbol(const QList<QGraphicsItem*>& items, const Data::Symbol& symbol)
 {
-    for (auto item_ : items) {
+    foreach (auto item_, items) {
         auto item = static_cast<FrameGraphicsItem*>(item_);
         if (item->symbol() == symbol) {
             return item;
@@ -504,7 +501,7 @@ template<typename Tree>
 void toGraphicsItems(const Data::Costs& costs, int type, const QVector<Tree>& data, FrameGraphicsItem* parent,
                      const double costThreshold, const BrushConfig& brushConfig, bool collapseRecursion)
 {
-    for (const auto& row : data) {
+    foreach (const auto& row, data) {
         if (collapseRecursion && !row.symbol.symbol.isEmpty() && row.symbol == parent->symbol()) {
             if (costs.cost(type, row.id) > costThreshold) {
                 toGraphicsItems(costs, type, row.children, parent, costThreshold, brushConfig, collapseRecursion);
@@ -549,13 +546,14 @@ struct SearchResults
     qint64 directCost = 0;
 };
 
-SearchResults applySearch(FrameGraphicsItem* item, const QRegularExpression& expression)
+SearchResults applySearch(FrameGraphicsItem* item, const QString& searchValue)
 {
     SearchResults result;
-    if (expression.pattern().isEmpty()) {
+    if (searchValue.isEmpty()) {
         result.matchType = NoSearch;
-    } else if (expression.match(item->symbol().symbol).hasMatch() || expression.match(item->symbol().binary).hasMatch()
-               || (expression.pattern() == QLatin1String("\\?\\?") && item->symbol().symbol.isEmpty())) {
+    } else if (item->symbol().symbol.contains(searchValue, Qt::CaseInsensitive)
+               || (searchValue == QLatin1String("??") && item->symbol().symbol.isEmpty())
+               || item->symbol().binary.contains(searchValue, Qt::CaseInsensitive)) {
         result.directCost += item->cost();
         result.matchType = DirectMatch;
     }
@@ -564,7 +562,7 @@ SearchResults applySearch(FrameGraphicsItem* item, const QRegularExpression& exp
     const auto children = item->childItems();
     for (auto* child : children) {
         auto* childFrame = static_cast<FrameGraphicsItem*>(child);
-        auto childMatch = applySearch(childFrame, expression);
+        auto childMatch = applySearch(childFrame, searchValue);
         if (result.matchType != DirectMatch
             && (childMatch.matchType == DirectMatch || childMatch.matchType == ChildMatch)) {
             result.matchType = ChildMatch;
@@ -640,6 +638,7 @@ void hoverStacks(FrameGraphicsItem* rootItem, const QVector<QVector<Data::Symbol
         }
     }
 }
+}
 
 void updateFlameGraphColorScheme(FrameGraphicsItem* item, const BrushConfig& brushConfig, quint32 totalCost)
 {
@@ -648,7 +647,6 @@ void updateFlameGraphColorScheme(FrameGraphicsItem* item, const BrushConfig& bru
     for (const auto& child : children) {
         updateFlameGraphColorScheme(static_cast<FrameGraphicsItem*>(child), brushConfig, totalCost);
     }
-}
 }
 
 FlameGraph::FlameGraph(QWidget* parent, Qt::WindowFlags flags)
@@ -674,8 +672,6 @@ FlameGraph::FlameGraph(QWidget* parent, Qt::WindowFlags flags)
     connect(Settings::instance(), &Settings::collapseTemplatesChanged, this, updateHelper);
 
     connect(Settings::instance(), &Settings::collapseDepthChanged, this, updateHelper);
-
-    m_scene->setBackgroundBrush(QBrush());
 
     m_scene->setItemIndexMethod(QGraphicsScene::NoIndex);
     m_view->setScene(m_scene);
@@ -809,26 +805,13 @@ FlameGraph::FlameGraph(QWidget* parent, Qt::WindowFlags flags)
             searchInput->setMinimumWidth(200);
             layout->addWidget(searchInput);
 
-            auto regexCheckBox = new QCheckBox(widget);
-            regexCheckBox->setText(tr("Regex Search"));
-            layout->addWidget(regexCheckBox);
-
             searchInput->setPlaceholderText(i18n("Search..."));
             searchInput->setToolTip(i18n("<qt>Search the flame graph for a symbol.</qt>"));
             searchInput->setClearButtonEnabled(true);
-            connect(searchInput, &QLineEdit::textChanged, this,
-                    [this](const QString& value) { this->setSearchValue(value, m_useRegex); });
-            auto applyRegexCheckBox = [this](bool checked) { this->setSearchValue(m_search, checked); };
-#if QT_VERSION < QT_VERSION_CHECK(6, 7, 0)
-            connect(regexCheckBox, &QCheckBox::stateChanged, this, applyRegexCheckBox);
-#else
-            connect(regexCheckBox, &QCheckBox::checkStateChanged, this, applyRegexCheckBox);
-#endif
-            connect(this, &FlameGraph::uiResetRequested, this, [this, searchInput, regexCheckBox] {
+            connect(searchInput, &QLineEdit::textChanged, this, &FlameGraph::setSearchValue);
+            connect(this, &FlameGraph::uiResetRequested, this, [this, searchInput] {
                 m_search.clear();
-                m_useRegex = false;
                 searchInput->clear();
-                regexCheckBox->setChecked(false);
             });
         },
         this);
@@ -1002,7 +985,8 @@ void FlameGraph::setBottomUpData(const Data::BottomUpResults& bottomUpData)
     disconnect(m_costSource, nullptr, this, nullptr);
     ResultsUtil::fillEventSourceComboBox(m_costSource, bottomUpData.costs,
                                          tr("Show a flame graph over the aggregated %1 sample costs."));
-    connect(m_costSource, &QComboBox::currentIndexChanged, this, &FlameGraph::showData);
+    connect(m_costSource, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this,
+            &FlameGraph::showData);
 
     rebuild();
 }
@@ -1077,6 +1061,7 @@ void FlameGraph::showData()
     setData(nullptr);
 
     m_buildingScene = true;
+    using namespace ThreadWeaver;
     auto bottomUpData = m_bottomUpData;
     auto topDownData = m_topDownData;
     const auto collapseRecursion = m_collapseRecursion;
@@ -1084,15 +1069,18 @@ void FlameGraph::showData()
     auto threshold = m_costThreshold;
     auto brushConfig = ::brushConfig(Settings::instance()->colorScheme());
 
-    QtConcurrent::run([showBottomUpData, bottomUpData, topDownData, type, threshold, brushConfig, collapseRecursion]() {
-        if (showBottomUpData) {
-            return parseData(bottomUpData.costs, type, bottomUpData.root.children, threshold, brushConfig,
-                             collapseRecursion);
-        } else {
-            return parseData(topDownData.inclusiveCosts, type, topDownData.root.children, threshold, brushConfig,
-                             collapseRecursion);
-        }
-    }).then(this, [this](FrameGraphicsItem* parsedData) { setData(parsedData); });
+    stream() << make_job(
+        [showBottomUpData, bottomUpData, topDownData, type, threshold, brushConfig, collapseRecursion, this]() {
+            FrameGraphicsItem* parsedData = nullptr;
+            if (showBottomUpData) {
+                parsedData = parseData(bottomUpData.costs, type, bottomUpData.root.children, threshold, brushConfig,
+                                       collapseRecursion);
+            } else {
+                parsedData = parseData(topDownData.inclusiveCosts, type, topDownData.root.children, threshold,
+                                       brushConfig, collapseRecursion);
+            }
+            QMetaObject::invokeMethod(this, "setData", Qt::QueuedConnection, Q_ARG(FrameGraphicsItem*, parsedData));
+        });
     updateNavigationActions();
 }
 
@@ -1152,7 +1140,7 @@ void FlameGraph::setData(FrameGraphicsItem* rootItem)
     m_scene->addItem(rootItem);
 
     if (!m_search.isEmpty()) {
-        setSearchValue(m_search, m_useRegex);
+        setSearchValue(m_search);
     }
     if (!m_hoveredStacks.isEmpty()) {
         hoverStacks(rootItem, m_hoveredStacks);
@@ -1181,7 +1169,7 @@ void FlameGraph::selectItem(FrameGraphicsItem* item)
     // scale item and its parents to the maximum available width
     // also hide all siblings of the parent items
     const auto padding = 8;
-    const auto rootWidth = m_view->viewport()->width() - (padding * 2)
+    const auto rootWidth = m_view->viewport()->width() - padding * 2
         - (m_view->verticalScrollBar()->isVisible() ? 0 : m_view->verticalScrollBar()->sizeHint().width());
     auto parent = item;
     while (parent) {
@@ -1190,8 +1178,7 @@ void FlameGraph::selectItem(FrameGraphicsItem* item)
         rect.setWidth(rootWidth);
         parent->setRect(rect);
         if (parent->parentItem()) {
-            const auto children = parent->parentItem()->childItems();
-            for (auto sibling : children) {
+            foreach (auto sibling, parent->parentItem()->childItems()) {
                 sibling->setVisible(sibling == parent);
             }
         }
@@ -1211,16 +1198,15 @@ void FlameGraph::selectItem(FrameGraphicsItem* item)
     setTooltipItem(item);
 }
 
-void FlameGraph::setSearchValue(const QString& value, bool useRegex)
+void FlameGraph::setSearchValue(const QString& value)
 {
     if (!m_rootItem) {
         return;
     }
 
     m_search = value;
-    m_useRegex = useRegex;
-    auto regex = useRegex ? value : QRegularExpression::escape(value);
-    auto match = applySearch(m_rootItem, QRegularExpression(regex, QRegularExpression::CaseInsensitiveOption));
+
+    auto match = applySearch(m_rootItem, value);
 
     if (value.isEmpty()) {
         m_searchResultsLabel->hide();
