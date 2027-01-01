@@ -40,8 +40,6 @@
 #include <Solid/Device>
 #include <Solid/Processor>
 
-#include <cmath>
-
 #include "multiconfigwidget.h"
 #include "perfoutputwidgetkonsole.h"
 #include "perfoutputwidgettext.h"
@@ -157,6 +155,14 @@ RecordPage::RecordPage(QWidget* parent)
     connect(m_recordHost, &RecordHost::errorOccurred, this, &RecordPage::setError);
     connect(m_recordHost, &RecordHost::isReadyChanged, this,
             [this](bool isReady) { ui->startRecordingButton->setEnabled(isReady); });
+
+    connect(m_recordHost, &RecordHost::isPerfInstalledChanged, this, [this](bool isInstalled) {
+        if (!isInstalled) {
+            ui->startRecordingButton->setEnabled(false);
+            ui->applicationRecordErrorMessage->setText(QObject::tr("Please install perf before trying to record."));
+            ui->applicationRecordErrorMessage->setVisible(true);
+        }
+    });
 
     connect(m_recordHost, &RecordHost::clientApplicationChanged, this, [this](const QString& filePath) {
         const auto config = applicationConfig(filePath);
@@ -407,7 +413,7 @@ RecordPage::RecordPage(QWidget* parent)
                 m_recordHost->setPids(pids);
             });
 
-    ResultsUtil::connectFilter(ui->processesFilterBox, m_processProxyModel, ui->regexCheckBox);
+    ResultsUtil::connectFilter(ui->processesFilterBox, m_processProxyModel);
 
     connect(m_watcher, &QFutureWatcher<ProcDataList>::finished, this, &RecordPage::updateProcessesFinished);
 
@@ -462,7 +468,7 @@ RecordPage::RecordPage(QWidget* parent)
     m_updateRuntimeTimer->setInterval(1000);
     connect(m_updateRuntimeTimer, &QTimer::timeout, this, [this] {
         // round to the nearest second
-        const auto roundedElapsed = std::round(static_cast<double>(m_recordTimer.nsecsElapsed()) / 1E9) * 1E9;
+        const auto roundedElapsed = std::round(double(m_recordTimer.nsecsElapsed()) / 1E9) * 1E9;
         ui->startRecordingButton->setText(tr("Stop Recording (%1)").arg(Util::formatTimeString(roundedElapsed, true)));
     });
 
@@ -620,7 +626,7 @@ void RecordPage::onStartRecordingButtonClicked(bool checked)
             break;
         }
         case RecordType::AttachToProcess: {
-            QItemSelectionModel const* selectionModel = ui->processesTableView->selectionModel();
+            QItemSelectionModel* selectionModel = ui->processesTableView->selectionModel();
             QStringList pids;
 
             const auto selection = selectionModel->selectedIndexes();
@@ -641,9 +647,6 @@ void RecordPage::onStartRecordingButtonClicked(bool checked)
             break;
         }
     } else {
-        m_updateRuntimeTimer->stop();
-        ui->startRecordingButton->setText(tr("Stopping recording..."));
-        ui->startRecordingButton->setEnabled(false);
         stopRecording();
     }
 }
@@ -656,7 +659,6 @@ void RecordPage::recordingStopped()
     ui->startRecordingButton->setIcon(QIcon::fromTheme(QStringLiteral("media-playback-start")));
     ui->startRecordingButton->setText(tr("Start Recording"));
 
-    ui->startRecordingButton->setEnabled(true);
     ui->recordTypeComboBox->setEnabled(true);
     ui->launchAppBox->setEnabled(true);
     ui->attachAppBox->setEnabled(true);
@@ -680,8 +682,7 @@ void RecordPage::updateProcessesFinished()
         return;
     }
 
-    if (!m_watcher->isCanceled())
-        m_processModel->mergeProcesses(m_watcher->result());
+    m_processModel->mergeProcesses(m_watcher->result());
     QTimer::singleShot(1000, this, &RecordPage::updateProcesses);
 }
 
@@ -692,11 +693,6 @@ void RecordPage::appendOutput(const QString& text)
 
 void RecordPage::setError(const QString& message)
 {
-    if (message.isEmpty() && !m_recordHost->isReady() && !m_recordHost->errorMessage().isEmpty()) {
-        // don't hide record host error when we reset the error state
-        setError(m_recordHost->errorMessage());
-        return;
-    }
     ui->applicationRecordErrorMessage->setText(message);
     ui->applicationRecordErrorMessage->setVisible(!message.isEmpty());
 }

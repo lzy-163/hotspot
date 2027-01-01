@@ -104,8 +104,7 @@ ProcDataList processList()
         return unixProcessListPS();
 
     ProcDataList rc;
-    const auto entries = procDir.entryList();
-    for (const QString& procId : entries) {
+    foreach (const QString& procId, procDir.entryList()) {
         if (!isUnixProcessId(procId))
             continue;
 

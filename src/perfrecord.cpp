@@ -21,7 +21,12 @@
 #include <csignal>
 #include <unistd.h>
 
+#include <kwindowsystem_version.h>
+#if KWINDOWSYSTEM_VERSION >= QT_VERSION_CHECK(5, 101, 0)
 #include <KX11Extras>
+#else
+#include <KWindowSystem>
+#endif
 
 namespace {
 void createOutputFile(const QString& outputPath)
@@ -32,11 +37,7 @@ void createOutputFile(const QString& outputPath)
     // QFile::rename does not overwrite files, so we need to remove it manually
     QFile::remove(bakPath);
     QFile::rename(outputPath, bakPath);
-
-    QFile file(outputPath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to create output file" << outputPath << file.errorString();
-    }
+    QFile(outputPath).open(QIODevice::WriteOnly);
 }
 }
 

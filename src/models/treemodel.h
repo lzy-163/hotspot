@@ -16,7 +16,7 @@ class AbstractTreeModel : public QAbstractItemModel
     Q_OBJECT
 public:
     explicit AbstractTreeModel(QObject* parent = nullptr);
-    ~AbstractTreeModel() override;
+    ~AbstractTreeModel();
 
     enum Roles
     {
@@ -35,9 +35,9 @@ public:
         : AbstractTreeModel(parent)
     {
     }
-    ~TreeModel() override = default;
+    ~TreeModel() = default;
 
-    bool hasChildren(const QModelIndex& parent = {}) const final
+    bool hasChildren(const QModelIndex& parent = {}) const final override
     {
         if (parent.column() >= 1)
             return false;
@@ -49,7 +49,7 @@ public:
         return item && !item->children.isEmpty();
     }
 
-    int rowCount(const QModelIndex& parent = {}) const final
+    int rowCount(const QModelIndex& parent = {}) const final override
     {
         if (parent.column() >= 1) {
             return 0;
@@ -69,12 +69,12 @@ public:
                 item = item->children.constData();
             }
             return numChildren;
+        } else {
+            return 0;
         }
-
-        return 0;
     }
 
-    int columnCount(const QModelIndex& parent = {}) const final
+    int columnCount(const QModelIndex& parent = {}) const final override
     {
         if (!parent.isValid() || parent.column() == 0) {
             return numColumns();
@@ -83,7 +83,7 @@ public:
         }
     }
 
-    QModelIndex index(int row, int column, const QModelIndex& parent = {}) const final
+    QModelIndex index(int row, int column, const QModelIndex& parent = {}) const final override
     {
         if (row < 0 || column < 0 || column >= numColumns() || row > rowCount(parent)) {
             return {};
@@ -98,7 +98,7 @@ public:
         return createIndex(row, column, tag);
     }
 
-    QModelIndex parent(const QModelIndex& child) const final
+    QModelIndex parent(const QModelIndex& child) const final override
     {
         const auto* childItem = itemFromIndex(child);
         if (!childItem) {
@@ -114,7 +114,7 @@ public:
         return indexFromItem(parent, 0);
     }
 
-    QVariant headerData(int section, Qt::Orientation orientation, int role) const final
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const final override
     {
         if (orientation != Qt::Horizontal || section < 0 || section >= numColumns()) {
             return {};
@@ -123,7 +123,7 @@ public:
         return headerColumnData(section, role);
     }
 
-    QVariant data(const QModelIndex& index, int role) const final
+    QVariant data(const QModelIndex& index, int role) const final override
     {
         const auto* item = itemFromIndex(index);
         if (!item || item == rootItem()) {
@@ -233,7 +233,7 @@ public:
         : Base(parent)
     {
     }
-    ~CostTreeModel() override = default;
+    ~CostTreeModel() = default;
 
     using Base::setData;
     void setData(const Results& data)
@@ -248,14 +248,13 @@ public:
         return m_results;
     }
 
-private:
-    const typename Base::TreeNode* rootItem() const final
+protected:
+    const typename Base::TreeNode* rootItem() const final override
     {
         return &m_results.root;
     }
 
-protected:
-    Results m_results; // NOLINT(misc-non-private-member-variables-in-classes)
+    Results m_results;
 };
 
 class BottomUpModel : public CostTreeModel<Data::BottomUpResults, BottomUpModel>
@@ -263,7 +262,7 @@ class BottomUpModel : public CostTreeModel<Data::BottomUpResults, BottomUpModel>
     Q_OBJECT
 public:
     explicit BottomUpModel(QObject* parent = nullptr);
-    ~BottomUpModel() override;
+    ~BottomUpModel();
     enum Columns
     {
         Symbol = 0,
@@ -275,10 +274,9 @@ public:
         InitialSortColumn = Binary + 1 // the first cost column
     };
 
-private:
-    QVariant headerColumnData(int column, int role) const final;
-    QVariant rowData(const Data::BottomUp* row, int column, int role) const final;
-    int numColumns() const final;
+    QVariant headerColumnData(int column, int role) const final override;
+    QVariant rowData(const Data::BottomUp* row, int column, int role) const final override;
+    int numColumns() const final override;
 };
 
 class TopDownModel : public CostTreeModel<Data::TopDownResults, TopDownModel>
@@ -286,7 +284,7 @@ class TopDownModel : public CostTreeModel<Data::TopDownResults, TopDownModel>
     Q_OBJECT
 public:
     explicit TopDownModel(QObject* parent = nullptr);
-    ~TopDownModel() override;
+    ~TopDownModel();
 
     enum Columns
     {
@@ -299,12 +297,10 @@ public:
         InitialSortColumn = Binary + 1 // the first cost column
     };
 
+    QVariant headerColumnData(int column, int role) const final override;
+    QVariant rowData(const Data::TopDown* row, int column, int role) const final override;
+    int numColumns() const final override;
     int selfCostColumn(int cost) const;
-
-private:
-    QVariant headerColumnData(int column, int role) const final;
-    QVariant rowData(const Data::TopDown* row, int column, int role) const final;
-    int numColumns() const final;
 };
 
 class PerLibraryModel : public CostTreeModel<Data::PerLibraryResults, PerLibraryModel>
@@ -315,7 +311,7 @@ public:
         : CostTreeModel(parent)
     {
     }
-    ~PerLibraryModel() override = default;
+    ~PerLibraryModel() = default;
 
     enum Columns
     {
@@ -327,8 +323,7 @@ public:
         InitialSortColumn = Binary + 1 // the first cost column
     };
 
-private:
-    QVariant headerColumnData(int column, int role) const final;
-    QVariant rowData(const Data::PerLibrary* row, int column, int role) const final;
-    int numColumns() const final;
+    QVariant headerColumnData(int column, int role) const final override;
+    QVariant rowData(const Data::PerLibrary* row, int column, int role) const final override;
+    int numColumns() const final override;
 };

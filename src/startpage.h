@@ -23,7 +23,7 @@ class StartPage : public QWidget
     Q_OBJECT
 public:
     explicit StartPage(QWidget* parent = nullptr);
-    ~StartPage() override;
+    ~StartPage();
 
     void showStartPage();
     void showParseFileProgress();

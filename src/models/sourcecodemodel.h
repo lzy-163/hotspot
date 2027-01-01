@@ -66,7 +66,7 @@ public:
     };
 
 signals:
-    void resultFound(const QModelIndex& index);
+    void resultFound(QModelIndex index);
     void searchEndReached();
 
 public slots:

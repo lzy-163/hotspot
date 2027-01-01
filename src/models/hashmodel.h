@@ -19,20 +19,20 @@ public:
         : QAbstractTableModel(parent)
     {
     }
-    ~HashModel() override = default;
+    virtual ~HashModel() = default;
 
-    int columnCount(const QModelIndex& parent = {}) const final
+    int columnCount(const QModelIndex& parent = {}) const final override
     {
         return parent.isValid() ? 0 : numColumns();
     }
 
-    int rowCount(const QModelIndex& parent = {}) const final
+    int rowCount(const QModelIndex& parent = {}) const final override
     {
         return parent.isValid() ? 0 : m_keys.size();
     }
 
     QVariant headerData(int section, Qt::Orientation orientation = Qt::Horizontal,
-                        int role = Qt::DisplayRole) const final
+                        int role = Qt::DisplayRole) const final override
     {
         if (section < 0 || section > numColumns() || orientation != Qt::Horizontal) {
             return {};
@@ -41,7 +41,7 @@ public:
         return headerCell(section, role);
     }
 
-    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const final
+    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const final override
     {
         if (!hasIndex(index.row(), index.column(), index.parent())) {
             return {};
@@ -83,7 +83,6 @@ protected:
         endResetModel();
     }
 
-private:
     virtual QVariant headerCell(int column, int role) const = 0;
     virtual QVariant cell(int column, int role, const typename Rows::key_type& key,
                           const typename Rows::mapped_type& entry) const = 0;

@@ -31,7 +31,7 @@ void CostDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, 
     }
 
     const auto totalCost = index.data(m_totalCostRole).toULongLong();
-    const auto fraction = std::abs(static_cast<float>(cost) / totalCost);
+    const auto fraction = std::abs(float(cost) / totalCost);
 
     auto rect = option.rect;
     rect.setWidth(rect.width() * fraction);
@@ -48,7 +48,7 @@ void CostDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, 
         painter->drawRect(option.rect);
     }
 
-    auto color = QColor::fromHsv(120 - (fraction * 120), 255, 255, ((-((fraction - 1) * (fraction - 1))) * 120) + 120);
+    auto color = QColor::fromHsv(120 - fraction * 120, 255, 255, (-((fraction - 1) * (fraction - 1))) * 120 + 120);
     painter->setBrush(color);
     painter->drawRect(rect);
 

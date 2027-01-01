@@ -19,12 +19,12 @@ class MultiConfigWidget : public QWidget
     Q_OBJECT
 public:
     MultiConfigWidget(QWidget* parent = nullptr);
-    ~MultiConfigWidget() override;
+    ~MultiConfigWidget();
 
     QString currentConfig() const;
 
 signals:
-    void saveConfig(const KConfigGroup& group);
+    void saveConfig(KConfigGroup group);
     void restoreConfig(const KConfigGroup& group);
 
 public slots:

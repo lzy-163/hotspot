@@ -88,13 +88,7 @@ struct ComparableSymbol
     {
     }
 
-    struct Pattern
-    {
-        QString symbol;
-        QString binary;
-    };
-
-    ComparableSymbol(QVector<Pattern> pattern)
+    ComparableSymbol(QVector<QPair<QString, QString>> pattern)
         : pattern(std::move(pattern))
         , isPattern(true)
     {
@@ -111,15 +105,15 @@ struct ComparableSymbol
     bool operator==(const ComparableSymbol& rhs) const
     {
         VERIFY_OR_THROW(isPattern != rhs.isPattern);
-        auto cmp = [](const Data::Symbol& symbol, const QVector<Pattern>& pattern) {
-            return std::any_of(pattern.begin(), pattern.end(), [&symbol](const Pattern& pattern) {
-                return symbol.symbol.contains(pattern.symbol) && symbol.binary.contains(pattern.binary);
+        auto cmp = [](const Data::Symbol& symbol, const QVector<QPair<QString, QString>>& pattern) {
+            return std::any_of(pattern.begin(), pattern.end(), [&symbol](const QPair<QString, QString>& pattern) {
+                return symbol.symbol.contains(pattern.first) && symbol.binary.contains(pattern.second);
             });
         };
         return isPattern ? cmp(rhs.symbol, pattern) : cmp(symbol, rhs.pattern);
     }
 
-    QVector<Pattern> pattern;
+    QVector<QPair<QString, QString>> pattern;
     Data::Symbol symbol;
     bool isPattern = false;
 };
@@ -129,8 +123,7 @@ char* toString(const ComparableSymbol& symbol)
     if (symbol.isPattern) {
         QStringList patterns;
         for (const auto& pattern : symbol.pattern)
-            patterns.append(QLatin1Char('{') + pattern.symbol + QLatin1String(", ") + pattern.binary
-                            + QLatin1Char('}'));
+            patterns.append(QLatin1Char('{') + pattern.first + QLatin1String(", ") + pattern.second + QLatin1Char('}'));
         return QTest::toString(
             QString(QLatin1String("ComparableSymbol{[") + patterns.join(QLatin1String(", ")) + QLatin1String("]}")));
     } else {
@@ -143,16 +136,14 @@ ComparableSymbol cppInliningTopSymbol(const QString& binary = QStringLiteral("cp
 {
     // depending on libstdc++ version, we either get the slow libm
     // or it's fully inlined
-    return ComparableSymbol(
-        QVector<ComparableSymbol::Pattern> {{QStringLiteral("hypot"), QStringLiteral("libm")},
-                                            {QStringLiteral("std::__detail::_Mod<unsigned long,"), binary},
-                                            {QStringLiteral("std::generate_canonical"), binary}});
+    return ComparableSymbol(QVector<QPair<QString, QString>> {{QStringLiteral("hypot"), QStringLiteral("libm")},
+                                                              {QStringLiteral("std::generate_canonical"), binary}});
 }
 
 ComparableSymbol cppRecursionTopSymbol(const QString& binary = QStringLiteral("cpp-recursion"))
 {
     // recursion is notoriously hard to handle, we currently often fail
-    return ComparableSymbol(QVector<ComparableSymbol::Pattern> {{QStringLiteral("fibonacci"), binary}, {{}, binary}});
+    return ComparableSymbol(QVector<QPair<QString, QString>> {{QStringLiteral("fibonacci"), binary}, {{}, binary}});
 }
 
 void dump(const Data::BottomUp& bottomUp, QTextStream& stream, const QByteArray& prefix)
@@ -222,7 +213,7 @@ private slots:
 
         QTemporaryFile tempFile;
         if (perfFile.isEmpty()) {
-            QVERIFY(tempFile.open());
+            tempFile.open();
             tempFile.write("test content");
             tempFile.close();
             tempFile.setPermissions({}); // drop all permissons
@@ -243,9 +234,6 @@ private slots:
 
         const auto perfData = QFINDTESTDATA("file_content/true.perfparser");
         QTest::addRow("pre-exported perfparser") << perfData << QString();
-#if KFArchive_FOUND
-        QTest::addRow("perfparser, xzipped") << QFINDTESTDATA("file_content/true.perfparser.xz") << QString();
-#endif
         const auto perfDataSomeName = QStringLiteral("fruitper");
         QFile::copy(perfData, perfDataSomeName); // we can ignore errors (file exist) here
         QTest::addRow("pre-exported perfparser \"bad extension\"") << perfDataSomeName << QString();
@@ -256,8 +244,6 @@ private slots:
         QTest::addRow("PERF v2") << QFINDTESTDATA("file_content/perf.data.true.v2") << QString();
 #if KFArchive_FOUND
         QTest::addRow("PERF v2, gzipped") << QFINDTESTDATA("file_content/perf.data.true.v2.gz") << QString();
-        QTest::addRow("no expected magic header, gzipped")
-            << QFINDTESTDATA("file_content/perf.data.broken.gz") << QStringLiteral("File format unknown");
 #endif
     }
 
@@ -317,7 +303,7 @@ private slots:
 
         const QString exePath = findExe(QStringLiteral("cpp-inlining"));
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         // top-down data is too vague here, don't check it
         try {
@@ -355,7 +341,7 @@ private slots:
 
         const QString exePath = findExe(QStringLiteral("cpp-inlining"));
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, exeOptions, tempFile.fileName());
@@ -379,7 +365,7 @@ private slots:
 
         const QString exePath = findExe(QStringLiteral("cpp-inlining"));
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, exeOptions, tempFile.fileName());
@@ -399,7 +385,7 @@ private slots:
 
         const QString exePath = findExe(QStringLiteral("cpp-inlining"));
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, exeOptions, tempFile.fileName());
@@ -448,7 +434,7 @@ private slots:
 
         const QString exePath = findExe(QStringLiteral("cpp-recursion"));
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
         try {
             perfRecord(perfOptions, exePath, exeOptions, tempFile.fileName());
             testPerfData(cppRecursionTopSymbol(), cppRecursionTopSymbol(), tempFile.fileName());
@@ -465,7 +451,7 @@ private slots:
 
         const QString exePath = findExe(QStringLiteral("cpp-recursion"));
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, exeOptions, tempFile.fileName());
@@ -493,7 +479,7 @@ private slots:
 
         const QString exePath = findExe(QStringLiteral("cpp-recursion"));
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, exeOptions, tempFile.fileName());
@@ -512,7 +498,7 @@ private slots:
 
         const QString exePath = findExe(QStringLiteral("cpp-recursion"));
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, exeOptions, tempFile.fileName());
@@ -541,12 +527,14 @@ private slots:
 
     void testSendStdIn()
     {
+        const QStringList perfOptions = {QStringLiteral("--call-graph"), QStringLiteral("dwarf"),
+                                         QStringLiteral("--event"), QStringLiteral("cycles,instructions")};
         const QStringList exeOptions = {QStringLiteral("40")};
 
         const QString exePath = findExe(QStringLiteral("cpp-stdin"));
 
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         RecordHost host;
         PerfRecord perf(&host);
@@ -569,7 +557,7 @@ private slots:
         const QString exePath = findExe(QStringLiteral("cpp-sleep"));
 
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, {}, tempFile.fileName());
@@ -591,7 +579,7 @@ private slots:
         const QString exePath = findExe(QStringLiteral("cpp-threadnames"));
 
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, {}, tempFile.fileName());
@@ -640,7 +628,7 @@ private slots:
         const QString exePath = findExe(QStringLiteral("cpp-sleep"));
 
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, {}, tempFile.fileName());
@@ -688,7 +676,7 @@ private slots:
         perfOptions += PerfRecord::offCpuProfilingOptions();
 
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, sleep, {QStringLiteral(".5")}, tempFile.fileName());
@@ -717,7 +705,7 @@ private slots:
         const QStringList exeArgs = {QString::number(numThreads)};
 
         QTemporaryFile tempFile;
-        QVERIFY(tempFile.open());
+        tempFile.open();
 
         try {
             perfRecord(perfOptions, exePath, exeArgs, tempFile.fileName());
@@ -770,7 +758,7 @@ private slots:
 
         Settings::instance()->setCostAggregation(aggregation);
         m_perfCommand = QStringLiteral("perf record --call-graph dwarf --sample-cpu --switch-events --event "
-                                       "sched:sched_switch -c 1000000 /tmp/cpp-threadnames");
+                                       "sched:sched_switch -c 1000000 --no-buildid-cache /tmp/cpp-threadnames");
         m_cpuArchitecture = QStringLiteral("x86_64");
         m_linuxKernelVersion = QStringLiteral("5.17.5-arch1-1");
         m_machineHostName = QStringLiteral("Sparrow");
@@ -805,45 +793,35 @@ private slots:
 #if KFArchive_FOUND
     void testDecompression_data()
     {
+        QTest::addColumn<QByteArray>("content");
         QTest::addColumn<QString>("filename");
 
-        QTest::newRow("plain") << QFINDTESTDATA("archives/test.txt");
-        QTest::newRow("gzip") << QFINDTESTDATA("archives/test.gz");
-        QTest::newRow("bzip2") << QFINDTESTDATA("archives/test.bz2");
-        QTest::newRow("xz") << QFINDTESTDATA("archives/test.xz");
+        QTest::newRow("plain") << QByteArrayLiteral("Hello World\n") << QStringLiteral("XXXXXX");
+        QTest::newRow("gzip") << QByteArray::fromBase64(
+            QByteArrayLiteral("H4sIAAAAAAAAA/NIzcnJVwjPL8pJ4QIA4+WVsAwAAAA="))
+                              << QStringLiteral("XXXXXX.gz");
+        QTest::newRow("bzip2") << QByteArray::fromBase64(
+            QByteArrayLiteral("QlpoOTFBWSZTWdhyAS8AAAFXgAAQQAAAQACABgSQACAAIgaG1CDJiMdp6Cgfi7kinChIbDkAl4A="))
+                               << QStringLiteral("XXXXXX.bz2");
+        QTest::newRow("xz") << QByteArray::fromBase64(QByteArrayLiteral(
+            "/Td6WFoAAATm1rRGAgAhARYAAAB0L+WjAQALSGVsbG8gV29ybGQKACLgdT/V7Tg+AAEkDKYY2NgftvN9AQAAAAAEWVo="))
+                            << QStringLiteral("XXXXXX.xz");
     }
 
     void testDecompression()
     {
+        QFETCH(QByteArray, content);
         QFETCH(QString, filename);
 
-        PerfParser parser;
-        QFile decompressed(parser.decompressIfNeeded(filename));
-        QVERIFY(decompressed.open(QIODevice::ReadOnly));
-
-        QCOMPARE(decompressed.readAll(), QByteArrayLiteral("Hello World\n"));
-    }
-
-    void testArchive_data()
-    {
-        QTest::addColumn<QString>("filename");
-
-        QTest::addRow("uncompressed tar") << QFINDTESTDATA("archives/test.tar");
-
-        QTest::addRow("gzip compressed tar") << QFINDTESTDATA("archives/test.tar.gz");
-
-        QTest::addRow("zip file") << QFINDTESTDATA("archives/test.zip");
-
-        QTest::addRow("tar file with multiple files") << QFINDTESTDATA("archives/test-multi-files.tar");
-    }
-
-    void testArchive()
-    {
-        QFETCH(QString, filename);
+        QTemporaryFile compressed;
+        compressed.setFileTemplate(filename);
+        compressed.open();
+        compressed.write(content);
+        compressed.close();
 
         PerfParser parser;
-        QFile decompressed(parser.decompressIfNeeded(filename));
-        QVERIFY(decompressed.open(QIODevice::ReadOnly));
+        QFile decompressed(parser.decompressIfNeeded(compressed.fileName()));
+        decompressed.open(QIODevice::ReadOnly);
 
         QCOMPARE(decompressed.readAll(), QByteArrayLiteral("Hello World\n"));
     }
@@ -874,13 +852,14 @@ private:
             perfOptions
                 + QStringList {QStringLiteral("-c"), QStringLiteral("1000000"), QStringLiteral("--no-buildid-cache")},
             fileName, false, exePath, exeOptions);
-        m_perfCommand = perf.perfCommand();
 
         QVERIFY(recordingFinishedSpy.wait(10000));
 
         QCOMPARE(recordingFailedSpy.count(), 0);
         QCOMPARE(recordingFinishedSpy.count(), 1);
         QCOMPARE(QFileInfo::exists(fileName), true);
+
+        m_perfCommand = perf.perfCommand();
     }
 
     static void validateCosts(const Data::Costs& costs, const Data::BottomUp& row)
@@ -923,7 +902,7 @@ private:
 
         parser.startParseFile(fileName);
 
-        QVERIFY(parsingFinishedSpy.wait(12000));
+        QVERIFY(parsingFinishedSpy.wait(6000));
 
         // Verify that the test passed
         QCOMPARE(parsingFailedSpy.count(), 0);

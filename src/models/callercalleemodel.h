@@ -20,7 +20,7 @@ class CallerCalleeModel : public HashModel<Data::CallerCalleeEntryMap, CallerCal
     Q_OBJECT
 public:
     explicit CallerCalleeModel(QObject* parent = nullptr);
-    ~CallerCalleeModel() override;
+    ~CallerCalleeModel();
 
     void setResults(const Data::CallerCalleeResults& results);
 
@@ -47,13 +47,13 @@ public:
         SymbolRole,
     };
 
+    QVariant headerCell(int column, int role) const final override;
+    QVariant cell(int column, int role, const Data::Symbol& symbol,
+                  const Data::CallerCalleeEntry& entry) const final override;
+    int numColumns() const final override;
     QModelIndex indexForSymbol(const Data::Symbol& symbol) const;
 
 private:
-    QVariant headerCell(int column, int role) const final;
-    QVariant cell(int column, int role, const Data::Symbol& symbol, const Data::CallerCalleeEntry& entry) const final;
-    int numColumns() const final;
-
     Data::CallerCalleeResults m_results;
 };
 
@@ -80,7 +80,7 @@ public:
         Parent::connect(Settings::instance(), &Settings::collapseDepthChanged, this, dataChangedHelper);
     }
 
-    ~SymbolCostModelImpl() override = default;
+    virtual ~SymbolCostModelImpl() = default;
 
     void setResults(const Data::SymbolCostMap& map, const Data::Costs& costs)
     {
@@ -106,8 +106,7 @@ public:
         SymbolRole
     };
 
-private:
-    QVariant headerCell(int column, int role) const final
+    QVariant headerCell(int column, int role) const final override
     {
         if (role == Qt::InitialSortOrderRole && column > Binary) {
             return Qt::DescendingOrder;
@@ -135,7 +134,7 @@ private:
         return {};
     }
 
-    QVariant cell(int column, int role, const Data::Symbol& symbol, const Data::ItemCost& costs) const final
+    QVariant cell(int column, int role, const Data::Symbol& symbol, const Data::ItemCost& costs) const final override
     {
         if (role == SortRole) {
             switch (column) {
@@ -165,11 +164,12 @@ private:
         return {};
     }
 
-    int numColumns() const final
+    int numColumns() const final override
     {
         return NUM_BASE_COLUMNS + m_costs.numTypes();
     }
 
+private:
     virtual QString symbolHeader() const = 0;
 
     Data::Costs m_costs;
@@ -180,10 +180,9 @@ class CallerModel : public SymbolCostModelImpl<CallerModel>
     Q_OBJECT
 public:
     explicit CallerModel(QObject* parent = nullptr);
-    ~CallerModel() override;
+    ~CallerModel();
 
-private:
-    QString symbolHeader() const final;
+    QString symbolHeader() const final override;
 };
 
 class CalleeModel : public SymbolCostModelImpl<CalleeModel>
@@ -191,10 +190,9 @@ class CalleeModel : public SymbolCostModelImpl<CalleeModel>
     Q_OBJECT
 public:
     explicit CalleeModel(QObject* parent = nullptr);
-    ~CalleeModel() override;
+    ~CalleeModel();
 
-private:
-    QString symbolHeader() const final;
+    QString symbolHeader() const final override;
 };
 
 template<typename ModelImpl>
@@ -206,7 +204,7 @@ public:
     {
     }
 
-    ~LocationCostModelImpl() override = default;
+    virtual ~LocationCostModelImpl() = default;
 
     void setResults(const Data::SourceLocationCostMap& map, const Data::Costs& totalCosts)
     {
@@ -231,8 +229,7 @@ public:
         FileLineRole,
     };
 
-private:
-    QVariant headerCell(int column, int role) const final
+    QVariant headerCell(int column, int role) const final override
     {
         if (role == Qt::InitialSortOrderRole && column > Location) {
             return Qt::DescendingOrder;
@@ -263,7 +260,8 @@ private:
         return {};
     }
 
-    QVariant cell(int column, int role, const Data::FileLine& fileLine, const Data::LocationCost& costs) const final
+    QVariant cell(int column, int role, const Data::FileLine& fileLine,
+                  const Data::LocationCost& costs) const final override
     {
         if (role == SortRole) {
             if (column == Location) {
@@ -304,11 +302,12 @@ private:
         return {};
     }
 
-    int numColumns() const final
+    int numColumns() const final override
     {
-        return 1 + (m_totalCosts.numTypes() * 2);
+        return 1 + m_totalCosts.numTypes() * 2;
     }
 
+private:
     Data::Costs m_totalCosts;
 };
 
@@ -317,5 +316,5 @@ class SourceMapModel : public LocationCostModelImpl<SourceMapModel>
     Q_OBJECT
 public:
     explicit SourceMapModel(QObject* parent = nullptr);
-    ~SourceMapModel() override;
+    ~SourceMapModel();
 };
