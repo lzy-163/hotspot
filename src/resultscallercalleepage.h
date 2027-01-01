@@ -36,7 +36,7 @@ class ResultsCallerCalleePage : public QWidget
 public:
     explicit ResultsCallerCalleePage(FilterAndZoomStack* filterStack, PerfParser* parser, CostContextMenu* contextMenu,
                                      QWidget* parent = nullptr);
-    ~ResultsCallerCalleePage() override;
+    ~ResultsCallerCalleePage();
 
     void setSysroot(const QString& path);
     void setAppPath(const QString& path);
@@ -44,7 +44,9 @@ public:
 
     void jumpToCallerCallee(const Data::Symbol& symbol);
     void openEditor(const Data::Symbol& symbol);
-    void openFileLineRequested(const Data::FileLine& fileLine);
+
+private slots:
+    void onSourceMapContextMenu(QPoint pos);
 
 signals:
     void navigateToCode(const QString& url, int lineNumber, int columnNumber);
@@ -54,22 +56,18 @@ signals:
     void jumpToDisassembly(const Data::Symbol& symbol);
 
 private:
-    void onSourceMapContextMenu(QPoint pos);
-
     struct SourceMapLocation
     {
-        explicit operator bool() const
+        inline explicit operator bool() const
         {
             return !path.isEmpty();
         }
 
         QString path;
         int lineNumber = -1;
-        QString binaryPath;
     };
     SourceMapLocation toSourceMapLocation(const QModelIndex& index) const;
-    SourceMapLocation toSourceMapLocation(const Data::FileLine& fileLine, const QString& binaryPath) const;
-    void showSourceMapContextMenu(const SourceMapLocation& location, const Data::Symbol& symbol);
+    SourceMapLocation toSourceMapLocation(const Data::FileLine& fileLine, const Data::Symbol& symbol) const;
 
     std::unique_ptr<Ui::ResultsCallerCalleePage> ui;
     CallgraphWidget* m_callgraph;

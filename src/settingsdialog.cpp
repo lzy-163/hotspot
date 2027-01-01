@@ -89,6 +89,32 @@ void SettingsDialog::initSettings()
     }
 }
 
+void SettingsDialog::initSettings(const QString& sysroot, const QString& appPath, const QString& extraLibPaths,
+                                  const QString& debugPaths, const QString& kallsyms, const QString& arch,
+                                  const QString& objdump)
+{
+    auto fromPathString = [](KEditListWidget* listWidget, const QString& string) {
+        listWidget->setItems(string.split(QLatin1Char(':'), Qt::SkipEmptyParts));
+    };
+    fromPathString(unwindPage->extraLibraryPaths, extraLibPaths);
+    fromPathString(unwindPage->debugPaths, debugPaths);
+
+    unwindPage->lineEditSysroot->setText(sysroot);
+    unwindPage->lineEditApplicationPath->setText(appPath);
+    unwindPage->lineEditKallsyms->setText(kallsyms);
+    unwindPage->lineEditObjdump->setText(objdump);
+
+    int itemIndex = 0;
+    if (!arch.isEmpty()) {
+        itemIndex = unwindPage->comboBoxArchitecture->findText(arch);
+        if (itemIndex == -1) {
+            itemIndex = unwindPage->comboBoxArchitecture->count();
+            unwindPage->comboBoxArchitecture->addItem(arch);
+        }
+    }
+    unwindPage->comboBoxArchitecture->setCurrentIndex(itemIndex);
+}
+
 QString SettingsDialog::sysroot() const
 {
     return unwindPage->lineEditSysroot->text();
@@ -122,7 +148,7 @@ QString SettingsDialog::arch() const
 
 QString SettingsDialog::objdump() const
 {
-    return disassemblyPage->lineEditObjdump->text();
+    return unwindPage->lineEditObjdump->text();
 }
 
 QString SettingsDialog::perfMapPath() const
@@ -162,33 +188,6 @@ void SettingsDialog::addPathSettingsPage()
     auto* label = new QLabel(this);
     label->setText(tr("Config:"));
 
-    auto loadFromSettings = [this]() {
-        auto settings = Settings::instance();
-        auto fromPathString = [](KEditListWidget* listWidget, const QString& string) {
-            listWidget->setItems(string.split(QLatin1Char(':'), Qt::SkipEmptyParts));
-        };
-        fromPathString(unwindPage->extraLibraryPaths, settings->extraLibPaths());
-        fromPathString(unwindPage->debugPaths, settings->debugPaths());
-
-        unwindPage->lineEditSysroot->setText(settings->sysroot());
-        unwindPage->lineEditApplicationPath->setText(settings->appPath());
-        unwindPage->lineEditKallsyms->setText(settings->kallsyms());
-        unwindPage->lineEditPerfMapPath->setText(settings->perfMapPath());
-
-        const auto arch = settings->arch();
-        int itemIndex = 0;
-        if (!arch.isEmpty()) {
-            itemIndex = unwindPage->comboBoxArchitecture->findText(arch);
-            if (itemIndex == -1) {
-                itemIndex = unwindPage->comboBoxArchitecture->count();
-                unwindPage->comboBoxArchitecture->addItem(arch);
-            }
-        }
-        unwindPage->comboBoxArchitecture->setCurrentIndex(itemIndex);
-    };
-
-    loadFromSettings();
-
     auto saveFunction = [this](KConfigGroup group) {
         group.writeEntry("sysroot", sysroot());
         group.writeEntry("appPath", appPath());
@@ -197,31 +196,18 @@ void SettingsDialog::addPathSettingsPage()
         group.writeEntry("kallsyms", kallsyms());
         group.writeEntry("arch", arch());
         group.writeEntry("objdump", objdump());
-        group.writeEntry("perfMapPath", perfMapPath());
     };
 
-    auto restoreFunction = [this, loadFromSettings](const KConfigGroup& group) {
-        ::config().writeEntry("lastUsed", m_configs->currentConfig());
-        auto settings = Settings::instance();
-
+    auto restoreFunction = [this](const KConfigGroup& group) {
         const auto sysroot = group.readEntry("sysroot");
-        settings->setSysroot(sysroot);
         const auto appPath = group.readEntry("appPath");
-        settings->setAppPath(appPath);
         const auto extraLibPaths = group.readEntry("extraLibPaths");
-        settings->setExtraLibPaths(extraLibPaths);
         const auto debugPaths = group.readEntry("debugPaths");
-        settings->setDebugPaths(debugPaths);
         const auto kallsyms = group.readEntry("kallsyms");
-        settings->setKallsyms(kallsyms);
         const auto arch = group.readEntry("arch");
-        settings->setArch(arch);
         const auto objdump = group.readEntry("objdump");
-        settings->setObjdump(objdump);
-        const auto perfMapPath = group.readEntry("perfMapPath");
-        settings->setPerfMapPath(perfMapPath);
-
-        loadFromSettings();
+        initSettings(sysroot, appPath, extraLibPaths, debugPaths, kallsyms, arch, objdump);
+        ::config().writeEntry("lastUsed", m_configs->currentConfig());
     };
 
     m_configs = new MultiConfigWidget(this);
@@ -235,8 +221,8 @@ void SettingsDialog::addPathSettingsPage()
 
     connect(this, &KPageDialog::accepted, this, [this] { m_configs->updateCurrentConfig(); });
 
-    for (auto field :
-         {unwindPage->lineEditSysroot, unwindPage->lineEditApplicationPath, unwindPage->lineEditKallsyms}) {
+    for (auto field : {unwindPage->lineEditSysroot, unwindPage->lineEditApplicationPath, unwindPage->lineEditKallsyms,
+                       unwindPage->lineEditObjdump}) {
         connect(field, &KUrlRequester::textEdited, m_configs, &MultiConfigWidget::updateCurrentConfig);
         connect(field, &KUrlRequester::urlSelected, m_configs, &MultiConfigWidget::updateCurrentConfig);
     }
@@ -349,20 +335,12 @@ void SettingsDialog::addSourcePathPage()
 
     setupMultiPath(disassemblyPage->sourcePaths, disassemblyPage->label, buttonBox()->button(QDialogButtonBox::Ok));
 
-    disassemblyPage->lineEditObjdump->setText(settings->objdump());
     disassemblyPage->showBranches->setChecked(settings->showBranches());
     disassemblyPage->showHexdump->setChecked(settings->showHexdump());
-    disassemblyPage->tabWidth->setValue(settings->tabWidth());
 
     connect(buttonBox(), &QDialogButtonBox::accepted, this, [this, colon, settings] {
         settings->setSourceCodePaths(disassemblyPage->sourcePaths->items().join(colon));
         settings->setShowBranches(disassemblyPage->showBranches->isChecked());
         settings->setShowHexdump(disassemblyPage->showHexdump->isChecked());
-        settings->setTabWidth(disassemblyPage->tabWidth->value());
     });
-
-    for (auto field : {disassemblyPage->lineEditObjdump}) {
-        connect(field, &KUrlRequester::textEdited, m_configs, &MultiConfigWidget::updateCurrentConfig);
-        connect(field, &KUrlRequester::urlSelected, m_configs, &MultiConfigWidget::updateCurrentConfig);
-    }
 }

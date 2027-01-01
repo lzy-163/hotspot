@@ -10,8 +10,6 @@
 #include <QSet>
 #include <QStyledItemDelegate>
 
-#include <KColorScheme>
-
 #include "data.h"
 
 class QAbstractItemView;
@@ -34,8 +32,8 @@ struct TimeLineData
     void zoom(Data::TimeRange time);
 
     template<typename Callback>
-    void findSamples(int mappedX, int costType, int lostEventCostId, bool contains, Data::Events::const_iterator start,
-                     const Callback& callback) const;
+    void findSamples(int mappedX, int costType, int lostEventCostId, bool contains,
+                     const Data::Events::const_iterator& start, const Callback& callback) const;
 
     static const constexpr int padding = 2;
     Data::Events events;
@@ -54,7 +52,7 @@ class TimeLineDelegate : public QStyledItemDelegate
     Q_OBJECT
 public:
     explicit TimeLineDelegate(FilterAndZoomStack* filterAndZoomStack, QAbstractItemView* view, QObject* parent);
-    ~TimeLineDelegate() override;
+    virtual ~TimeLineDelegate();
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
 
@@ -71,13 +69,11 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void updateColorScheme();
     void updateView();
     void updateZoomState();
 
     FilterAndZoomStack* m_filterAndZoomStack = nullptr;
     QAbstractItemView* m_view = nullptr;
-    KColorScheme m_colorScheme;
     Data::TimeRange m_timeSlice;
     QSet<qint32> m_selectedStacks;
     QSet<qint32> m_hoveredStacks;

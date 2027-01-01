@@ -33,13 +33,11 @@ class CallgraphWidget : public QWidget
 {
     Q_OBJECT
 public:
-    ~CallgraphWidget() override;
+    ~CallgraphWidget();
 
     static CallgraphWidget* createCallgraphWidget(const Data::CallerCalleeResults& results, QWidget* parent = nullptr);
 
     void selectSymbol(const Data::Symbol& symbol);
-
-    bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
     void clickedOn(const Data::Symbol& symbol);
@@ -48,6 +46,7 @@ public slots:
     void setResults(const Data::CallerCalleeResults& results);
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
     void showEvent(QShowEvent* event) override;
 

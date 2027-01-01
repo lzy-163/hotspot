@@ -39,14 +39,14 @@ class RecordPage : public QWidget
     Q_OBJECT
 public:
     explicit RecordPage(QWidget* parent = nullptr);
-    ~RecordPage() override;
+    ~RecordPage();
 
     void showRecordPage();
     void stopRecording();
 
 signals:
     void homeButtonClicked();
-    void openFile(const QString& filePath);
+    void openFile(QString filePath);
 
 private:
     void onStartRecordingButtonClicked(bool checked);

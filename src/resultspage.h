@@ -32,7 +32,6 @@ class ResultsBottomUpPage;
 class ResultsTopDownPage;
 class ResultsFlameGraphPage;
 class ResultsCallerCalleePage;
-class ResultsByFilePage;
 class ResultsDisassemblyPage;
 class FilterAndZoomStack;
 class TimeLineWidget;
@@ -44,7 +43,7 @@ class ResultsPage : public QWidget
     Q_OBJECT
 public:
     explicit ResultsPage(PerfParser* parser, QWidget* parent = nullptr);
-    ~ResultsPage() override;
+    ~ResultsPage();
 
     void selectSummaryTab();
     void clear();
@@ -57,6 +56,7 @@ public:
 public slots:
     void setSysroot(const QString& path);
     void setAppPath(const QString& path);
+    void setObjdump(const QString& objdump);
 
     void onJumpToCallerCallee(const Data::Symbol& symbol);
     void onOpenEditor(const Data::Symbol& symbol);
@@ -67,10 +67,8 @@ public slots:
 signals:
     void navigateToCode(const QString& url, int lineNumber, int columnNumber);
 
-protected:
-    void resizeEvent(QResizeEvent* event) override;
-
 private:
+    void resizeEvent(QResizeEvent* event) override;
     void repositionFilterBusyIndicator();
 
     std::unique_ptr<Ui::ResultsPage> ui;
@@ -89,8 +87,6 @@ private:
     ResultsFlameGraphPage* m_resultsFlameGraphPage;
     DockWidget* m_callerCalleeDock;
     ResultsCallerCalleePage* m_resultsCallerCalleePage;
-    DockWidget* m_byFileDock;
-    ResultsByFilePage* m_resultsByFilePage;
     DockWidget* m_disassemblyDock;
     ResultsDisassemblyPage* m_resultsDisassemblyPage;
     DockWidget* m_timeLineDock;
@@ -98,5 +94,5 @@ private:
     FrequencyPage* m_frequencyPage = nullptr;
     DockWidget* m_frequencyDock = nullptr;
     QWidget* m_filterBusyIndicator = nullptr;
-    bool m_timelineVisible = true;
+    bool m_timelineVisible;
 };

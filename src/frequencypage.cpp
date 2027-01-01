@@ -6,16 +6,11 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
-// NOTE: QCustomPlot still uses foreach
-#undef QT_NO_FOREACH
-#include <qcustomplot.h>
-#undef foreach
-#define QT_NO_FOREACH
-
 #include "frequencypage.h"
 
 #include <KColorScheme>
 #include <QDebug>
+#include <qcustomplot.h>
 
 #include "parsers/perf/perfparser.h"
 #include "ui_frequencypage.h"
@@ -51,8 +46,7 @@ FrequencyPage::FrequencyPage(PerfParser* parser, QWidget* parent)
 
     m_page->setupUi(this);
 
-    auto oldWidget = m_page->layout->replaceWidget(m_page->plotWidget, m_plot);
-    delete oldWidget;
+    m_page->layout->replaceWidget(m_page->plotWidget, m_plot);
 
     auto plotData = QSharedPointer<PlotData>::create();
 
@@ -133,7 +127,7 @@ FrequencyPage::FrequencyPage(PerfParser* parser, QWidget* parent)
                                                            return lhs;
                                                        });
                     const auto time =
-                        (static_cast<double>(value.time) / actualWindowSize) - plotData->applicationStartTime;
+                        static_cast<double>(value.time) / actualWindowSize - plotData->applicationStartTime;
                     times[j] = time;
                     costs[j] = value.cost / actualWindowSize;
                     numEntries += actualWindowSize;

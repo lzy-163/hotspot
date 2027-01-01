@@ -16,7 +16,7 @@ class EventModel : public QAbstractItemModel
     Q_OBJECT
 public:
     explicit EventModel(QObject* parent = nullptr);
-    ~EventModel() override;
+    virtual ~EventModel();
 
     enum Columns
     {
@@ -29,8 +29,6 @@ public:
         EventsRole = Qt::UserRole,
         MaxTimeRole,
         MinTimeRole,
-        ApplicationStartTimeRole,
-        ApplicationEndTimeRole,
         ThreadStartRole,
         ThreadEndRole,
         ThreadNameRole,
@@ -57,16 +55,15 @@ public:
 
     using QAbstractItemModel::setData;
     void setData(const Data::EventResults& data);
-    void setApplicationTime(Data::TimeRange timeRange);
 
     Data::TimeRange timeRange() const;
 
     struct Process
     {
-        Process(qint32 pid = Data::INVALID_PID, const QVector<qint32>& threads = {}, QString name = {})
+        Process(qint32 pid = Data::INVALID_PID, const QVector<qint32>& threads = {}, const QString& name = {})
             : pid(pid)
             , threads(threads)
-            , name(std::move(name))
+            , name(name)
         {
         }
         qint32 pid;
@@ -78,7 +75,6 @@ private:
     Data::EventResults m_data;
     QVector<Process> m_processes;
     Data::TimeRange m_time;
-    Data::TimeRange m_applicationTime;
     quint64 m_totalOnCpuTime = 0;
     quint64 m_totalOffCpuTime = 0;
     quint64 m_totalEvents = 0;

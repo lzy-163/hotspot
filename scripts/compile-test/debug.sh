@@ -6,4 +6,4 @@ if [ -z "$distro" ]; then
     exit 1
 fi
 
-podman run -it hotspot-$distro bash
+docker run -it hotspot-$distro bash

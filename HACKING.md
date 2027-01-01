@@ -35,14 +35,14 @@ package manager or as an [AppImage](README#for-any-linux-distro-appimage).
 
 As of now, you will need the following dependencies to build this project:
 
-- CMake 3.16.0 or higher
-- any C++17 enabled compiler
-- Qt 6.0.0 or higher
+- CMake 3.1.0 or higher
+- any C++11 enabled compiler
+- Qt 5.15.0 or higher
 - libelf
 - libelfutils
 - gettext
 - extra-cmake-modules
-- KDE Frameworks 6 (packages are usually called libkf6-*-devel):
+- KDE Frameworks 5 (packages are usually called libkf5-*-devel):
   - threadweaver
   - i18n
   - configwidgets
@@ -62,25 +62,35 @@ As of now, you will need the following dependencies to build this project:
 ### On Debian/Ubuntu
 
 ```bash
-apt update
-apt install libkf6threadweaver-dev libkf6i18n-dev libkf6configwidgets-dev libkf6syntaxhighlighting-dev \
-    libkf6coreaddons-dev libkf6itemviews-dev libkf6itemmodels-dev libkf6kio-dev libkf6parts-dev \
-    libkf6solid-dev libkf6windowsystem-dev libkf6notifications-dev libkf6iconthemes-dev libelf-dev \
-    libdw-dev libdwarf-dev libdebuginfod-dev cmake extra-cmake-modules qt6-svg-dev libzstd-dev \
-    libkddockwidgets-qt6-dev kgraphviewer-dev libqcustomplot-dev
+add-apt-repository ppa:kubuntu-ppa/backports
+apt-get update
+apt-get install libkf5threadweaver-dev libkf5i18n-dev libkf5configwidgets-dev libkf5syntaxhighlighting-dev \
+    libkf5coreaddons-dev libkf5itemviews-dev libkf5itemmodels-dev libkf5kio-dev libkf5parts-dev \
+    libkf5solid-dev libkf5windowsystem-dev libkf5notifications-dev libkf5iconthemes-dev libelf-dev \
+    libdw-dev cmake extra-cmake-modules gettext libqt5svg5-dev
 ```
+
+Note: Ubuntu 20.04 does not provide the minimal version of QT, if you use this old Ubuntu version then
+you'd need to _additionally_ install it from a version outside of the distro repository.
+The automatic builds via GitHub actions [use the following][Ubuntu2004Script] for that:
+
+```bash
+    sudo add-apt-repository ppa:beineri/opt-qt-5.15.4-focal
+    sudo apt-get update
+    sudo apt-get install -y qt515base qt515svg qt515x11extras \
+        libqt5x11extras5-dev   # this one is optional for Hotspot, but required for KDDockWidgets
+```
+
+[Ubuntu2004Script]:https://github.com/KDAB/hotspot/blob/master/scripts/compile-test/BaseUbuntu20.04
 
 ### On Fedora
 
-#### For Qt6
-
 ```bash
-dnf install cmake gcc glibc-static gcc-c++ libstdc++-static git ninja-build libasan libubsan wget \
-    qt6-qtbase qt6-qtbase-devel qt6-qtsvg-devel \
-    qt6-qtbase-private-devel extra-cmake-modules elfutils-devel kf6-threadweaver-devel kf6-syntax-highlighting-devel \
-    kf6-kconfigwidgets-devel kf6-kitemviews-devel kf6-kitemmodels-devel kf6-karchive-devel \
-    kf6-kio-devel kf6-solid-devel kf6-kwindowsystem-devel kf6-kiconthemes-devel \
-    kf6-knotifications-devel kf6-kparts-devel libzstd-devel
+dnf install cmake gcc glibc-static gcc-c++ libstdc++-static qt5-qtbase qt5-qtbase-devel qt5-qtsvg-devel \
+    extra-cmake-modules elfutils-devel kf5-threadweaver-devel \
+    kf5-kconfigwidgets-devel kf5-kitemviews-devel kf5-kitemmodels-devel kf5-syntax-highlighting-devel \
+    kf5-kio-devel kf5-solid-devel kf5-kwindowsystem-devel kf5-kiconthemes-devel \
+    kf5-knotifications-devel kf5-kparts-devel
 ```
 
 ### Arch Linux
@@ -116,6 +126,19 @@ make
 
 If you need help building this project for your platform, [contact us for help](https://www.kdab.com/about/contact/).
 
+## Online
+
+Instead of installing all dependencies and building Hotspot locally you may do so online with the following link:
+[![Open in Gitpod](https://gitpod.io/button/open-in-gitpod.svg)](https://gitpod.io#https://github.com/GitMensch/hotspot)
+This environment uses a clean, pre-configured Ubuntu 22.04 LTS environment. Just open, possibly
+have a look at the multiple building tasks, wait a bit until building is finished which is done
+as soon as a hotspot window opens in the preview and you can start coding / debugging hotspot.
+
+Notes:
+
+- This Gitpod setup is maintained by @GitMensch and not used by @KDAB directly.
+- Building may take a while as we don't use pre-builts or a special docker container in this environment yet.
+
 ## Debugging the AppImage
 
 When the AppImage crashes or is excessively slow, please provide a usable backtrace or profile run.
@@ -130,20 +153,22 @@ To do that, you will need to download the debuginfo artifact that matches the Ap
 
 ### AppImage-Debugging using manual symbol loading
 
-For using this approach you need to first unpack the debug information
-downloaded from the release:
+For using this approach you need to first unpack the debug information:
 
 ```bash
+$ unzip debuginfo.zip
+Archive:  debuginfo.zip
+  inflating: hotspot-debuginfo-v1.4.0-43-g02fd82c-x86_64.tar.bz2
 $ tar -xvf hotspot-debuginfo-*.tar.bz2
-hotspot-debuginfo-v1.2.3-45-g02fd82c/usr/bin/hotspot
-hotspot-debuginfo-v1.2.3-45-g02fd82c/usr/lib64/libexec/hotspot-perfparser
+hotspot-debuginfo-v1.4.0-43-g02fd82c/usr/bin/hotspot
+hotspot-debuginfo-v1.4.0-43-g02fd82c/usr/lib64/libexec/hotspot-perfparser
 ```
 
 Starting the debugger is possible directly with executing the AppImage as follows:
 
 ```bash
-$ ./hotspot-v1.2.3-45-g02fd82c-x86_64.AppImage &
-$ gdb -q -p $(pidof hotspot) -ex "add-symbol-file hotspot-debuginfo-v1.2.3-45-g02fd82c/usr/bin/hotspot"
+$ ./hotspot-v1.4.0-43-g02fd82c-x86_64.AppImage &
+$ gdb -q -p $(pidof hotspot) -ex "add-symbol-file hotspot-debuginfo-v1.4.0-43-g02fd82c/usr/bin/hotspot"
 Attaching to process 123456
 ```
 
@@ -157,9 +182,9 @@ Reading symbols from /tmp/.mount_hotspoBCRbef/squashfs-root/usr/bin/../lib/libKF
 (No debugging symbols found in /tmp/.mount_hotspoBCRbef/squashfs-root/usr/bin/../lib/libKF5ThreadWeaver.so.5)
 ...
 0x00007fea98ae0a38 in poll () from /usr/lib64/libc.so.6
-add symbol table from file "hotspot-debuginfo-v1.2.3-45-g02fd82c/usr/bin/hotspot"
+add symbol table from file "hotspot-debuginfo-v1.4.0-43-g02fd82c/usr/bin/hotspot"
 (y or n) y
-Reading symbols from hotspot-debuginfo-v1.2.3-45-g02fd82c/usr/bin/hotspot...
+Reading symbols from hotspot-debuginfo-v1.4.0-43-g02fd82c/usr/bin/hotspot...
 (gdb) bt
 #0  0x00007ff72544ca38 in poll () from /usr/lib64/libc.so.6
 #1  0x00007ff7246777d7 in _xcb_in_read_block () from /usr/lib64/libxcb.so.1
@@ -186,9 +211,9 @@ Reading symbols from hotspot-debuginfo-v1.2.3-45-g02fd82c/usr/bin/hotspot...
 or with an extracted image:
 
 ```bash
-$ ./hotspot-v1.2.3-45-g02fd82c-x86_64.AppImage --appimage-extract
-$ PATH=./squashfs-root/usr/bin:$PATH LD_LIBRARY_PATH=./squashfs-root/usr/lib64:/usr/local/lib64:/usr/lib64:./squashfs-root/usr/lib:$LD_LIBRARY_PATH gdb -q --exec=hotspot --symbols hotspot-debuginfo-v1.2.3-45-g02fd82c/usr/bin/hotspot -ex run
-Reading symbols from hotspot-debuginfo-v1.2.3-45-g02fd82c/usr/bin/hotspot...
+$ ./hotspot-v1.4.0-43-g02fd82c-x86_64.AppImage --appimage-extract
+$ PATH=./squashfs-root/usr/bin:$PATH LD_LIBRARY_PATH=./squashfs-root/usr/lib64:/usr/local/lib64:/usr/lib64:./squashfs-root/usr/lib:$LD_LIBRARY_PATH gdb -q --exec=hotspot --symbols hotspot-debuginfo-v1.4.0-43-g02fd82c/usr/bin/hotspot -ex run
+Reading symbols from hotspot-debuginfo-v1.4.0-43-g02fd82c/usr/bin/hotspot...
 Starting program: /tmp/squashfs-root/usr/bin/hotspot
 
 ```
@@ -226,9 +251,9 @@ to use it on your host system, set:
 
     export DEBUGINFOD_URLS="127.0.0.1:12345 https://debuginfod.centos.org/ https://debuginfod.archlinux.org"
 
-[Fri May 24 19:58:56 2024] (16/16): opened database /opt/app-root/src/.debuginfod.sqlite
-[Fri May 24 19:58:56 2024] (16/16): sqlite version 3.7.17
-[Fri May 24 19:58:56 2024] (16/16): started http server on IPv4 IPv6 port=12345
+[Fri Dec  2 19:58:56 2022] (16/16): opened database /opt/app-root/src/.debuginfod.sqlite
+[Fri Dec  2 19:58:56 2022] (16/16): sqlite version 3.7.17
+[Fri Dec  2 19:58:56 2022] (16/16): started http server on IPv4 IPv6 port=12345
 ...
 ```
 
@@ -237,7 +262,7 @@ the official Centos instance to get debug information for all the dependencies a
 Here is one example for that using GDB:
 
 ```bash
-$ ./hotspot-v1.2.3-45-g02fd82c-x86_64.AppImage &
+$ ./hotspot-v1.3.0-391-g590f810-x86_64.AppImage &
 $ export DEBUGINFOD_URLS="127.0.0.1:12345 https://debuginfod.centos.org/ https://debuginfod.archlinux.org"
 $ gdb -q -p $(pidof hotspot)
 Attaching to process 123456

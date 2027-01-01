@@ -16,18 +16,17 @@ class CostHeaderView : public QHeaderView
     Q_OBJECT
 public:
     explicit CostHeaderView(CostContextMenu* contextMenu, QWidget* parent = nullptr);
-    ~CostHeaderView() override;
+    ~CostHeaderView();
 
     void setAutoResize(bool autoResize)
     {
         m_autoResize = autoResize;
     }
 
-protected:
+private:
     void resizeEvent(QResizeEvent* event) override;
     void resizeColumns(bool reset);
 
-private:
     bool m_isResizing = false;
     bool m_autoResize = true;
 };

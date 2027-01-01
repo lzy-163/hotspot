@@ -49,7 +49,7 @@
 
 namespace {
 template<typename ModelType, typename ResultFound, typename EndReached>
-void connectModel(ModelType* model, const ResultFound& resultFound, EndReached endReached)
+void connectModel(ModelType* model, ResultFound resultFound, EndReached endReached)
 {
     QObject::connect(model, &ModelType::resultFound, model, resultFound);
     QObject::connect(model, &ModelType::searchEndReached, model, endReached);
@@ -95,7 +95,7 @@ public:
         const auto left = option.rect.left();
         const auto horizontalAdvance = 3;
         const auto horizontalMidAdvance = 1;
-        const auto ymid = (top + option.rect.height()) / 2;
+        const auto ymid = top + option.rect.height() / 2;
 
         // we merge horizontal lines into one long line
         int horizontalLineStart = -1;
@@ -142,11 +142,9 @@ public:
                 startHorizontalLine(x);
                 verticalLine();
                 break;
-            case '\'':
             case '\\':
                 topRightEdge();
                 break;
-            case ',':
             case '/':
                 bottomLeftEdge();
                 break;
@@ -275,14 +273,6 @@ ResultsDisassemblyPage::ResultsDisassemblyPage(CostContextMenu* costContextMenu,
 
     connect(ui->assemblyView, &QTreeView::entered, this, updateFromDisassembly);
     connect(ui->sourceCodeView, &QTreeView::entered, this, updateFromSource);
-
-    connect(settings, &Settings::tabWidthChanged, m_sourceCodeModel->highlightedText(),
-            &HighlightedText::updateTabWidth);
-    connect(settings, &Settings::tabWidthChanged, m_disassemblyModel->highlightedText(),
-            &HighlightedText::updateTabWidth);
-
-    m_sourceCodeModel->highlightedText()->updateTabWidth(settings->tabWidth());
-    m_disassemblyModel->highlightedText()->updateTabWidth(settings->tabWidth());
 
     auto createContextMenu = [](QTreeView* view, auto* model, auto&& addEntries) {
         auto gotoMenuWidget = new QWidget(view);
@@ -569,23 +559,15 @@ void ResultsDisassemblyPage::showDisassembly()
     }
 
     // TODO: add the ability to configure the arch <-> objdump mapping somehow in the settings
-    const auto objdump = [this](const QString& objdump) {
-        if (!objdump.isEmpty())
-            return objdump;
+    const auto objdump = [this]() {
+        if (!m_objdump.isEmpty())
+            return m_objdump;
 
         if (m_arch.startsWith(QLatin1String("armv8")) || m_arch.startsWith(QLatin1String("aarch64"))) {
-            if (auto aarch64Objdump = QStandardPaths::findExecutable(QStringLiteral("aarch64-linux-gnu-objdump"));
-                !aarch64Objdump.isEmpty())
-                return QStringLiteral("aarch64-linux-gnu-objdump");
+            return QStringLiteral("aarch64-linux-gnu-objdump");
         }
-
-        if (m_arch.startsWith(QLatin1String("arm"))) {
-            if (auto armObjdump = QStandardPaths::findExecutable(QStringLiteral("arm-linux-gnueabi-objdump"));
-                !armObjdump.isEmpty())
-                return QStringLiteral("arm-linux-gnueabi-objdump");
-        }
-
-        return QStringLiteral("objdump");
+        const auto isArm = m_arch.startsWith(QLatin1String("arm"));
+        return isArm ? QStringLiteral("arm-linux-gnueabi-objdump") : QStringLiteral("objdump");
     };
 
     ui->symbolNotFound->hide();
@@ -593,10 +575,9 @@ void ResultsDisassemblyPage::showDisassembly()
     auto settings = Settings::instance();
     const auto colon = QLatin1Char(':');
 
-    showDisassembly(
-        DisassemblyOutput::disassemble(objdump(settings->objdump()), m_arch, settings->debugPaths().split(colon),
-                                       settings->extraLibPaths().split(colon), settings->sourceCodePaths().split(colon),
-                                       settings->sysroot(), curSymbol));
+    showDisassembly(DisassemblyOutput::disassemble(
+        objdump(), m_arch, settings->debugPaths().split(colon), settings->extraLibPaths().split(colon),
+        settings->sourceCodePaths().split(colon), settings->sysroot(), curSymbol));
 }
 
 void ResultsDisassemblyPage::showDisassembly(const DisassemblyOutput& disassemblyOutput)
@@ -662,6 +643,11 @@ void ResultsDisassemblyPage::setSymbol(const Data::Symbol& symbol)
 void ResultsDisassemblyPage::setCostsMap(const Data::CallerCalleeResults& callerCalleeResults)
 {
     m_callerCalleeResults = callerCalleeResults;
+}
+
+void ResultsDisassemblyPage::setObjdump(const QString& objdump)
+{
+    m_objdump = objdump;
 }
 
 void ResultsDisassemblyPage::setArch(const QString& arch)

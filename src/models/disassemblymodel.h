@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <memory>
 #include <QAbstractTableModel>
 #include <QTextLine>
 
@@ -61,7 +62,7 @@ public:
     enum CustomRoles
     {
         CostRole = Qt::UserRole,
-        TotalCostRole,
+        TotalCostRole = Qt::UserRole + 1,
         HighlightRole,
         AddrRole,
         LinkedFunctionNameRole,
@@ -71,7 +72,7 @@ public:
     };
 
 signals:
-    void resultFound(const QModelIndex& index);
+    void resultFound(QModelIndex index);
     void searchEndReached();
 
 public slots:
@@ -83,7 +84,6 @@ private:
     HighlightedText m_highlightedText;
     DisassemblyOutput m_data;
     Data::CallerCalleeResults m_results;
-    Data::OffsetLocationCostMap m_offsetMap;
     int m_numTypes = 0;
     int m_highlightLine = 0;
 };

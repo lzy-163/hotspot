@@ -36,7 +36,10 @@
 #include <KShell>
 #include <KStandardAction>
 
+#include <kio_version.h>
+#if KIO_VERSION >= QT_VERSION_CHECK(5, 69, 0)
 #include <KIO/CommandLauncherJob>
+#endif
 
 #include <kddockwidgets/LayoutSaver.h>
 
@@ -82,15 +85,6 @@ int firstAvailableIde()
     }
     return -1;
 }
-
-QString shortenedFilePath(QString path)
-{
-    const auto home = QDir::homePath();
-    if (path.startsWith(home)) {
-        path.replace(0, home.size(), QStringLiteral("~"));
-    }
-    return path;
-}
 }
 
 MainWindow::MainWindow(QWidget* parent)
@@ -130,11 +124,13 @@ MainWindow::MainWindow(QWidget* parent)
 
     connect(settings, &Settings::sysrootChanged, m_resultsPage, &ResultsPage::setSysroot);
     connect(settings, &Settings::appPathChanged, m_resultsPage, &ResultsPage::setAppPath);
+    connect(settings, &Settings::objdumpChanged, m_resultsPage, &ResultsPage::setObjdump);
     connect(m_startPage, &StartPage::pathSettingsButtonClicked, this, &MainWindow::openSettingsDialog);
 
     connect(m_startPage, &StartPage::openFileButtonClicked, this, &MainWindow::onOpenFileButtonClicked);
     connect(m_startPage, &StartPage::recordButtonClicked, this, &MainWindow::onRecordButtonClicked);
-    connect(m_startPage, &StartPage::stopParseButtonClicked, this, [this]() { clear(); });
+    connect(m_startPage, &StartPage::stopParseButtonClicked, this,
+            static_cast<void (MainWindow::*)()>(&MainWindow::clear));
     connect(m_parser, &PerfParser::progress, m_startPage, &StartPage::onParseFileProgress);
     connect(m_parser, &PerfParser::debugInfoDownloadProgress, m_startPage, &StartPage::onDebugInfoDownloadProgress);
     connect(this, &MainWindow::openFileError, m_startPage, &StartPage::onOpenFileError);
@@ -151,7 +147,11 @@ MainWindow::MainWindow(QWidget* parent)
         m_exportAction->setEnabled(true);
 
         auto* notification = new KNotification(QStringLiteral("fileSaved"));
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        notification->setWidget(this);
+#else
         notification->setWindow(window()->windowHandle());
+#endif
         notification->setUrls({url});
         notification->setText(tr("Processed data saved"));
         notification->sendEvent();
@@ -287,9 +287,9 @@ void MainWindow::closeEvent(QCloseEvent* event)
 
 QString MainWindow::queryOpenDataFile()
 {
-    const auto filter = tr("Hotspot data Files (perf*.data perf.data.* *.perfparser *.perfparser.*);;"
+    const auto filter = tr("Hotspot data Files (perf*.data perf.data.* *.perfparser);;"
                            "Linux Perf Files (perf*.data perf.data.*);;"
-                           "Perfparser Files (*.perfparser *.perfparser.*);;"
+                           "Perfparser Files (*.perfparser);;"
                            "All Files (*)");
     return QFileDialog::getOpenFileName(this, tr("Open File"), QDir::currentPath(), filter);
 }
@@ -343,7 +343,7 @@ void MainWindow::openFile(const QString& path, bool isReload)
     clear(isReload);
 
     const auto file = QFileInfo(path);
-    setWindowTitle(tr("%1 - Hotspot").arg(shortenedFilePath(file.filePath())));
+    setWindowTitle(tr("%1 - Hotspot").arg(file.fileName()));
 
     m_startPage->showParseFileProgress();
     m_pageStack->setCurrentWidget(m_startPage);
@@ -473,7 +473,9 @@ void MainWindow::setupCodeNavigationMenu()
         action->setCheckable(true);
         action->setChecked(currentIdx == i);
         action->setData(i);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 0, 0) // It's not worth it to reimplement missing findExecutable for Qt4.
         action->setEnabled(isAppAvailable(ideSettings[i].app));
+#endif
         group->addAction(action);
         menu->addAction(action);
     }
@@ -561,6 +563,7 @@ void MainWindow::navigateToCode(const QString& filePath, int lineNumber, int col
             arg.replace(QLatin1String("%c"), QString::number(std::max(1, columnNumber)));
         }
 
+#if KIO_VERSION >= QT_VERSION_CHECK(5, 69, 0)
         auto* job = new KIO::CommandLauncherJob(command, args);
         job->setDesktopName(desktopEntryName);
 
@@ -572,6 +575,11 @@ void MainWindow::navigateToCode(const QString& filePath, int lineNumber, int col
         });
 
         job->start();
+#else
+        if (!QProcess::startDetached(command, args)) {
+            m_resultsPage->showError(tr("Failed to launch command: %1 %2").arg(command, args.join(QLatin1Char(' '))));
+        }
+#endif
     } else {
         QDesktopServices::openUrl(QUrl::fromLocalFile(filePath));
         return;
